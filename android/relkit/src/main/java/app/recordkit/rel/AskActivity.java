@@ -142,7 +142,7 @@ public class AskActivity extends Activity {
         no.setOnClickListener(v -> {
             if (busy) return;
             Calls.notPerson(getApplicationContext(), phone);
-            Toast.makeText(this, "제외했어요. 다시 안 물어요", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "이번 통화는 기록 안 해요. 다시 통화하면 또 물어요", Toast.LENGTH_SHORT).show();
             finish();
         });
         TextView yes = button("저장", true);

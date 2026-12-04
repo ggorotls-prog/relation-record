@@ -135,7 +135,7 @@ textarea{resize:none;min-height:72px}
 <!-- 설정 -->
 <div class="view" id="v-settings">
   <div class="top"><button class="icon back">←</button><h2>설정</h2></div>
-  <div class="sec">제외 번호<small>여기 있는 번호와 통화하면 묻지도 기록하지도 않아요. 알림에서 「아님」을 누르거나 여기서 번호를 더해요. 폰 안에만 있어요.</small></div>
+  <div class="sec">제외 번호<small>여기 있는 번호와 통화하면 묻지도 기록하지도 않아요. 영영 안 물을 번호만 여기서 더해요(「아님」은 이번 통화만이라 여기 안 들어가요). 폰 안에만 있어요.</small></div>
   <div style="display:flex;gap:8px;margin-bottom:10px"><input id="x-add" inputmode="tel" placeholder="번호 더하기"><button class="btn" id="x-go" style="flex:0 0 auto;min-width:96px;white-space:nowrap;font-size:16px">더하기</button></div>
   <div class="card" id="x-list"></div>
   <div class="sec">나만 보는 칸<small>사람을 나눌 내 칸이에요(예: 동호회). 「개인」은 늘 있어요.</small></div>
@@ -390,7 +390,7 @@ window.pickName = function (i, which) {
   openNameAsks();
 };
 
-window.notPerson = function (phone) { N.notPerson(phone); toast('제외했어요. 다시 안 물어요'); renderHome(); };
+window.notPerson = function (phone) { N.notPerson(phone); toast('이번 통화는 기록 안 해요. 다시 통화하면 또 물어요'); renderHome(); };
 
 // ---- 사람 한 명 ----
 window.openPerson = function (id) { cur = id; show('person'); renderPerson(); };
@@ -705,7 +705,7 @@ function renderSettings() {
   let x = []; try { x = JSON.parse(N.excluded()); } catch (e) {}
   $('#x-list').innerHTML = x.length ? (x.length > 50 ? `<div class="empty">${x.length}개 (연락처에서 넣은 것 포함). 최근 것 50개만 보여요</div>` : '') +
     x.slice(-50).map((p) => `<div class="row"><div class="grow">${pretty(p)}</div><button class="btn ghost small" onclick="unex('${p}')">빼기</button></div>`).join('')
-    : '<div class="empty">아직 없어요. 알림에서 「아님」을 누르면 여기 들어와요.</div>';
+    : '<div class="empty">아직 없어요. 영영 안 물을 번호를 아래에 적어 더해요.</div>';
   $('#s-me').textContent = D.me.name || '';
   $('#s-ver').textContent = '버전 ' + N.version();
   const mine = (D.me && D.me.private) || [];

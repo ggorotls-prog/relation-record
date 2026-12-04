@@ -148,10 +148,10 @@ final class Calls {
         cancel(c, phone);
     }
 
-    // [아님]: 제외 목록에 넣고 다시 안 묻는다
+    // [아님]: 이번 통화만 기록하지 않는다. 제외 목록에 넣지 않으므로 그 번호와 다시 통화하면 또 묻는다(2026-12-04 룡).
+    // 영영 안 물을 번호는 ⚙ 설정 「제외 번호」에 손으로 더한다.
     static void notPerson(Context c, String phone) {
         Store st = Store.get(c);
-        st.exclude(phone);
         st.takePending(phone);
         cancel(c, phone);
     }
