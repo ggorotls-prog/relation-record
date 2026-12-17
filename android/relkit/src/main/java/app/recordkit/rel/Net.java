@@ -7,7 +7,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-// 인터넷: 새 버전 확인(GitHub Pages)과 슈파베이스 rel_ 함수 부르기만.
+// 인터넷: 새 버전 확인(GitHub Pages)과 슈파베이스 rel_ 함수 부르기, 통화 녹음 올리기(업무 기록 서버, Rec)만.
 public final class Net {
     // APK·version.json이 있는 곳
     public static final String BASE = "https://ggorotls-prog.github.io/relation-record";
@@ -44,6 +44,24 @@ public final class Net {
         c.setDoOutput(true);
         c.setRequestProperty("apikey", SB_KEY);
         c.setRequestProperty("Content-Type", "application/json");
+        try {
+            byte[] b = json.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream o = c.getOutputStream()) { o.write(b); }
+            return read(c);
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    // 통화 녹음 올리기: 업무 기록 서버(Rec.SITE)에만 보낸다
+    static Result site(String url, String json) throws Exception {
+        if (!url.startsWith(Rec.SITE + "/")) throw new IllegalArgumentException(url);
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15_000);
+        c.setReadTimeout(60_000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         try {
             byte[] b = json.getBytes(StandardCharsets.UTF_8);
             try (OutputStream o = c.getOutputStream()) { o.write(b); }

@@ -310,6 +310,14 @@ public class RelScreen extends Activity {
 
         @JavascriptInterface public String norm(String phone) { return Calls.norm(phone); }
 
+        // 지난 통화 「녹음 올리기」(2026-12-17 룡): 그 통화 시각으로 녹음 파일을 찾아 올린다. ok · perm · nofile · fail
+        @JavascriptInterface public String recUpload(String id, String at, int dur) {
+            long ms;
+            try { ms = java.time.OffsetDateTime.parse(at).toInstant().toEpochMilli(); } catch (Exception e) { return "fail"; }
+            if (id == null || !id.matches("[0-9a-f-]{36}")) return "fail";
+            return Rec.uploadPast(getApplicationContext(), id, ms, dur);
+        }
+
         // 해야 할 설정
         @JavascriptInterface public String perms() {
             PowerManager pm = getSystemService(PowerManager.class);
@@ -321,6 +329,7 @@ public class RelScreen extends Activity {
                         .put("contacts", granted(Manifest.permission.READ_CONTACTS) && (!declared(Manifest.permission.WRITE_CONTACTS) || granted(Manifest.permission.WRITE_CONTACTS)))
                         .put("overlay", Settings.canDrawOverlays(RelScreen.this))
                         .put("battery", pm == null || pm.isIgnoringBatteryOptimizations(getPackageName()))
+                        .put("audio", !declared(Rec.audioPerm()) || Rec.audioOk(RelScreen.this)) // 통화 녹음 올리기(앱이 이 권한을 적어 둔 때만)
                         .toString();
             } catch (Exception e) {
                 return "{}";
@@ -335,6 +344,7 @@ public class RelScreen extends Activity {
                 need.add(Manifest.permission.READ_CONTACTS); // 알림·등록 칸에 폰 연락처 이름을 그대로 쓰려고(번호는 폰 밖으로 안 나감)
                 if (declared(Manifest.permission.WRITE_CONTACTS)) need.add(Manifest.permission.WRITE_CONTACTS); // 등록한 사람의 이름을 폰 연락처와 서로 맞추려고(Names)
                 if (android.os.Build.VERSION.SDK_INT >= 33) need.add("android.permission.POST_NOTIFICATIONS");
+                if (declared(Rec.audioPerm())) need.add(Rec.audioPerm()); // 통화 녹음 파일 찾기(올림을 누른 것만 올림)
                 requestPermissions(need.toArray(new String[0]), 1);
             });
         }

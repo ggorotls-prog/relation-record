@@ -31,6 +31,7 @@ import java.util.List;
 // 기준(2026-11-13 룡): 기록할 사람 = 다시 연락할 사람. 영역 = 무슨 일로 통화했나(일이 아니면 개인).
 // 2026-11-24 룡: 미리 골라 두지 않는다. 안 고르면 저장이 막힌다. 「가정」은 관계 기록에서 안 쓴다(가족 = 개인).
 // 밖을 눌러 닫으면 알림·앱 첫 화면에 남아 나중에 답할 수 있다.
+// 「🎙 녹음도 올림」(2026-12-17 룡): 켜고 저장하면 이 통화 녹음을 묻지 않고 올려 글로 바꾼다(관계 기록 그 통화에만 붙음).
 public class AskActivity extends Activity {
     // 화면 값(브랜드 가이드 9절) + 관계 기록 포인트 색
     private static final int BG = Color.parseColor("#ffffff"), INK = Color.parseColor("#1f1f1d"),
@@ -42,7 +43,8 @@ public class AskActivity extends Activity {
     private TextView err;
     private LinearLayout chips;
     private final List<String> areas = new ArrayList<>(), picked = new ArrayList<>();
-    private boolean busy;
+    private boolean busy, rec;
+    private TextView recBox;
 
     static void open(Context c, String phone, String name, JSONObject call) {
         Intent i = new Intent(c, Rel.cls(c, AskActivity.class))
@@ -133,6 +135,14 @@ public class AskActivity extends Activity {
         card.addView(hs, m(0, dp(6)));
         drawChips();
 
+        rec = false;
+        recBox = text("", 15, false, INK);
+        recBox.setPadding(dp(4), dp(8), dp(4), dp(8));
+        recBox.setOnClickListener(v -> { rec = !rec; drawRec(); });
+        drawRec();
+        card.addView(recBox, m(dp(2), 0));
+        card.addView(text("켜면 이 통화 녹음을 글로 바꿔 이 사람 통화에 붙여요. 나만 봐요", 12, false, SUB), m(0, dp(4)));
+
         err = text("", 13, false, Color.parseColor("#b3261e"));
         card.addView(err, m(dp(4), dp(10)));
 
@@ -154,6 +164,11 @@ public class AskActivity extends Activity {
         card.addView(row);
 
         setContentView(card);
+    }
+
+    private void drawRec() {
+        recBox.setText((rec ? "☑" : "☐") + "  🎙 녹음도 올림");
+        recBox.setTextColor(rec ? ACCENT : INK);
     }
 
     private void drawChips() {
@@ -179,6 +194,7 @@ public class AskActivity extends Activity {
         String n = name.getText().toString().trim();
         if (n.isEmpty()) n = Calls.pretty(phone);
         final String fn = n;
+        final boolean withRec = rec;
         busy = true;
         err.setText("저장하는 중…");
         Context app = getApplicationContext();
@@ -194,7 +210,7 @@ public class AskActivity extends Activity {
                 Net.Result r = Net.rpc("rel_save_person", body.toString());
                 JSONObject o = r.status == 200 ? new JSONObject(r.body) : null;
                 if (o != null && o.has("id")) {
-                    Calls.answered(app, phone, o.getString("id"), fn);
+                    Calls.answered(app, phone, o.getString("id"), fn, withRec);
                     Store.get(app).addNamePush(o.getString("id")); // 연락처 이름도 이 이름으로(없으면 새로 만든다)
                     Calls.send(app);
                     CallJob.soon(app); // 조금 뒤 이름 맞추기까지 한 바퀴

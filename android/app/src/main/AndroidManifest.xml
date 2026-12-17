@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 등록한 사람의 이름을 폰 연락처와 서로 맞출 때(이름 바꾸기·새 연락처 만들기. 지우는 일은 없음) -->
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <!-- 통화 녹음 파일 찾기(2026-12-17): 통화가 끝나면 그 시각의 통화 녹음 파일을 찾아 「올릴까요?」. 「올림」을 누른 것만 올린다 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

@@ -300,8 +300,8 @@ function renderHome() {
   // 해야 할 설정
   let p = {}; try { p = JSON.parse(N.perms()); } catch (e) {}
   let h = '';
-  if (!p.callLog || !p.phoneState || !p.notif || !p.contacts)
-    h += `<div class="warn"><div class="grow">통화 기록·연락처·알림 권한을 켜 주세요. 통화가 쌓이고, 이름이 폰 연락처와 서로 맞춰져요.<br><span style="font-size:12px">안 켜지면: 앱 정보 → ⋮ → 「제한된 설정 허용」 → 권한</span></div><div style="display:flex;flex-direction:column;gap:6px"><button class="btn small" onclick="N.askPerms()">켜기</button><button class="btn ghost small" onclick="N.openAppSettings()">앱 정보</button></div></div>`;
+  if (!p.callLog || !p.phoneState || !p.notif || !p.contacts || p.audio === false)
+    h += `<div class="warn"><div class="grow">통화 기록·연락처·알림·음악 및 오디오 권한을 켜 주세요. 통화가 쌓이고, 이름이 폰 연락처와 서로 맞춰져요.<br><span style="font-size:12px">안 켜지면: 앱 정보 → ⋮ → 「제한된 설정 허용」 → 권한</span></div><div style="display:flex;flex-direction:column;gap:6px"><button class="btn small" onclick="N.askPerms()">켜기</button><button class="btn ghost small" onclick="N.openAppSettings()">앱 정보</button></div></div>`;
   if (p.overlay === false) h += `<div class="warn"><div class="grow">통화가 끝나면 작은 창으로 바로 묻게, 「다른 앱 위에 표시」를 켜 주세요.</div><button class="btn small" onclick="N.openOverlay()">켜기</button></div>`;
   if (!p.battery) h += `<div class="warn"><div class="grow">배터리 「제한 없음」을 켜면 통화를 놓치지 않아요</div><button class="btn small" onclick="N.openBattery()">켜기</button></div>`;
   // 이름이 서로 다른 사람(폰 연락처 ↔ 관계 기록): 고른 쪽으로 맞춘다
@@ -365,6 +365,7 @@ window.showGuide = function () {
     item(p.callLog && p.phoneState, '통화 기록 · 전화', '통화가 끝났을 때 누구와 몇 분 통화했는지 읽어요. 녹음·내용은 안 읽어요.', perm) +
     item(p.contacts, '연락처', '등록한 사람의 이름을 폰 연락처와 서로 맞춰요. 등록 안 한 연락처는 폰 밖으로 안 보내요.', perm) +
     item(p.notif, '알림', '처음 보는 번호와 통화하면 「다시 연락할 사람인가요?」로 물어요.', perm) +
+    item(p.audio !== false, '음악 및 오디오 (통화 녹음)', '통화가 끝나면 그 통화 녹음 파일을 찾아 「올릴까요?」를 물어요. 「올림」을 누른 것만 올려요.', perm) +
     item(p.overlay !== false, '다른 앱 위에 표시', '통화가 끝나면 작은 창으로 바로 물어요.', '<button class="btn small" onclick="N.openOverlay()">켜기</button>') +
     item(p.battery, '배터리 「제한 없음」', '앱이 잠들어 통화를 놓치지 않게 해요.', '<button class="btn small" onclick="N.openBattery()">켜기</button>') +
     `<div class="muted" style="margin:10px 4px">켜기를 눌러도 안 켜지면: 앱 정보 → ⋮ → 「제한된 설정 허용」 → 권한</div>
@@ -426,8 +427,8 @@ function renderPerson() {
     const act = r.mine ? `<button class="act" onclick="recMenu('${r.id}')">⋯</button>` : '';
     if (r.kind === 'call')
       return `<div class="rec"><div class="h"><span class="dir ${r.dir}">${DIR[r.dir] || ''}</span>${r.dur ? `<span class="muted">${dur(r.dur)}</span>` : ''}${chip(r.area)}${act}</div><div class="when muted">${when(r.at)}${by}</div>` +
-        // 내 통화(실제로 통화한 것)에는 녹음 글 붙이기(2026-11-13 룡: 삼성 녹음 글을 복사해 붙이면 업무 기록 노트로)
-        (r.mine && r.dir !== 'missed' ? `<button class="paste${r.note ? ' has' : ''}" onclick="openPaste('${r.id}')">${r.note ? '📋 글 넣음 · 다시 붙이기' : '📋 녹음 글 붙이기'}</button>` : '') + `</div>`;
+        // 통화 글(2026-12-17 룡): 받아쓴 글은 이 통화에만 붙는다(업무 기록 노트에는 안 감). 글이 있으면 「전문 보기」, 없으면 「녹음 올리기」·「글 붙이기」
+        (r.mine && r.dir !== 'missed' ? callTr(r) : '') + `</div>`;
     if (r.kind === 'gift')
       return `<div class="rec"><div class="h"><span class="dir">🎁 ${r.dir === 'get' ? '받은 선물' : '준 선물'}</span>${chip(r.area)}${act}</div><div class="body">${esc(r.body)}</div><div class="when muted">${when(r.at).split(') ')[0]})</div></div>`;
     if (r.kind === 'act')
@@ -435,6 +436,34 @@ function renderPerson() {
     return `<div class="rec"><div class="h"><span class="dir">📝 메모</span>${chip(r.area)}${act}</div><div class="body">${esc(r.body)}</div><div class="when muted">${when(r.at)}${by}</div></div>`;
   }).join('') : '<div class="empty">아직 기록이 없어요</div>';
 }
+// 통화 줄 아래: 받아쓴 글 상태
+function callTr(r) {
+  if (r.tr === 'done') return `<div><button class="paste" onclick="showTr('${r.id}')">📄 전문 보기</button></div>`;
+  if (r.tr === 'wait') return `<div class="when muted" style="margin-top:6px">⏳ 글로 바꾸는 중 (몇 분 걸려요)</div>`;
+  const fail = r.tr === 'fail' ? `<div class="when muted" style="margin-top:6px">⚠ 받아쓰기가 안 됐어요. 다시 올려 주세요</div>` : '';
+  return fail + `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="paste" onclick="recUp('${r.id}')">🎙 녹음 올리기</button><button class="paste" onclick="openPaste('${r.id}')">📋 글 붙이기</button></div>`;
+}
+// 녹음 올리기: 폰에서 그 통화 시각의 녹음 파일을 찾아 올린다 → 몇 분 뒤 글이 이 통화에 붙는다
+window.recUp = function (id) {
+  const r = D.records.find((x) => x.id === id); if (!r) return;
+  if (!N.recUpload) { info('이 앱에서는 아직 안 돼요', '앱을 새 버전으로 업데이트해 주세요.'); return; }
+  const got = N.recUpload(id, r.at, r.dur || 0);
+  if (got === 'ok') { r.tr = 'wait'; toast('올려요. 몇 분 뒤 글이 붙어요'); renderPerson(); }
+  else if (got === 'perm') { N.askPerms(); toast('「음악 및 오디오」 권한을 켜 주세요'); }
+  else if (got === 'nofile') info('녹음 파일을 못 찾았어요', '이 통화 시각에 생긴 통화 녹음 파일이 폰에 없어요. 익시오 녹음 글이 있으면 복사해서 「글 붙이기」로 넣을 수 있어요.');
+  else toast('올리지 못했어요. 다시 눌러 주세요');
+};
+// 전문 보기: 받아쓴 글 전체(나만 봐요)
+window.showTr = async function (id) {
+  const r = D.records.find((x) => x.id === id); if (!r) return;
+  sheet(`<h3>통화 전문</h3><div class="muted" style="margin:0 4px 8px">${when(r.at)}</div><div class="muted">불러오는 중…</div>`);
+  try {
+    const o = await rpc('rel_transcript', { p_id: id });
+    sheet(`<h3>통화 전문</h3><div class="muted" style="margin:0 4px 8px">${when(r.at)} · 나만 봐요</div>
+      <div style="white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto;font-size:14px;line-height:1.6;padding:0 4px">${esc(o.text || '글이 없어요')}</div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" style="flex:1" onclick="openPaste('${id}')">다시 붙이기</button><button class="btn" style="flex:1.4" onclick="closeSheet()">닫기</button></div>`);
+  } catch (e) { sheet(`<h3>통화 전문</h3><div class="err">${esc(e.message)}</div><button class="btn full" onclick="closeSheet()">닫기</button>`); }
+};
 // 다음 생일까지(양력만)
 function bdayLeft(md) {
   const t = new Date(); t.setHours(0, 0, 0, 0);
@@ -526,11 +555,11 @@ $('#m-save').onclick = async () => {
   catch (e) { toast(e.message); }
   $('#m-save').disabled = false;
 };
-// 통화에 녹음 글 붙이기: 익시오 녹음 글(스크립트)을 복사(2026-11-14 룡, 일레븐랩스는 돈 벌면 나중에) → 여기서 붙여넣기 → 저장하면 업무 기록 「노트」로 들어간다
+// 통화에 녹음 글 붙이기: 익시오 녹음 글(스크립트)을 복사(2026-11-14 룡) → 여기서 붙여넣기 → 저장하면 이 통화에만 붙는다(2026-12-17 룡: 업무 기록 노트로는 안 감)
 window.openPaste = function (id) {
   const r = D.records.find((x) => x.id === id); if (!r) return;
   const ix = N.hasIxio ? N.hasIxio() : true; // 익시오가 없는 폰: 한 줄로 알리고 「익시오 열기」는 숨긴다
-  sheet(`<h3>녹음 글 붙이기</h3><div class="muted" style="margin:0 4px 10px">${when(r.at)} 통화 · ${ix ? '익시오에서 이 통화의 녹음 글(스크립트)을 복사하고 돌아오면 저절로 들어가요.' : '이 기능은 익시오 앱이 있어야 해요.'} 저장하면 이 통화에 붙고, 나만 보는 노트로도 들어가요.</div>
+  sheet(`<h3>녹음 글 붙이기</h3><div class="muted" style="margin:0 4px 10px">${when(r.at)} 통화 · ${ix ? '익시오에서 이 통화의 녹음 글(스크립트)을 복사하고 돌아오면 저절로 들어가요.' : '이 기능은 익시오 앱이 있어야 해요.'} 저장하면 이 통화에 붙어요. 나만 봐요.</div>
     <textarea id="t-body" style="min-height:140px;max-height:38vh;width:100%" placeholder="여기에 통화 글"></textarea>
     <div class="err" id="t-err"></div>
     <div style="display:flex;gap:8px;margin-top:10px">

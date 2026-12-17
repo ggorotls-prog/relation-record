@@ -25,7 +25,8 @@ import java.util.Set;
 
 // 통화가 끝나면: 폰 통화 기록에서 새 통화를 읽어
 //  등록된 사람 → 묻지 않고 서버에 기록 / 제외 번호 → 건너뜀 / 처음 번호(연결된 통화) → 「다시 연락할 사람인가요?」 알림 [기록] [아님].
-// 어떤 전화 앱(익시오 등)으로 통화해도 폰 통화 기록은 같으므로 동작한다. 녹음·통화 내용은 읽지 않는다.
+// 어떤 전화 앱(익시오 등)으로 통화해도 폰 통화 기록은 같으므로 동작한다.
+// 통화 녹음은 Rec이 따로 찾아 「올릴까요?」를 묻는다(2026-12-17). 올린 것만 받아쓴다.
 final class Calls {
     static final String CH_ASK = "ask", CH_QUIET = "ask-quiet";
     private static final Object LOCK = new Object();
@@ -90,11 +91,12 @@ final class Calls {
                 String dir = dir(type);
                 if (phone.length() < 7 || dir == null) continue; // 번호 숨김·음성사서함 등
                 JSONObject call = new JSONObject()
-                        .put("dir", dir).put("at", iso(at)).put("dur", dur).put("key", at + "_" + phone);
+                        .put("dir", dir).put("at", iso(at)).put("dur", dur).put("key", at + "_" + phone).put("ms", at);
                 JSONObject who = people.optJSONObject(phone);
                 if (who != null) {
                     call.put("person_id", who.getString("id"));
                     st.addOutbox(call);
+                    Rec.later(c, call, who.optString("name"), false); // 등록된 사람: 녹음도 올릴지 묻는다
                 } else if (excluded.contains(phone)) {
                     // 제외 번호: 아무것도 안 함
                 } else if (!"missed".equals(dir) && dur > 0) {
@@ -133,7 +135,10 @@ final class Calls {
     }
 
     // [기록]으로 등록을 마친 번호: 모아 둔 통화를 그 사람 기록으로 옮기고 알림을 닫는다
-    static void answered(Context c, String phone, String personId, String name) {
+    static void answered(Context c, String phone, String personId, String name) { answered(c, phone, personId, name, false); }
+
+    // rec = 작은 창에서 「녹음도 올림」을 켬: 그 번호의 모아 둔 통화 녹음을 묻지 않고 올린다
+    static void answered(Context c, String phone, String personId, String name, boolean rec) {
         Store st = Store.get(c);
         st.addPersonPhone(phone, personId, name);
         JSONObject x = st.takePending(phone);
@@ -143,6 +148,7 @@ final class Calls {
                 JSONObject call = calls.optJSONObject(i);
                 if (call == null) continue;
                 try { st.addOutbox(call.put("person_id", personId)); } catch (Exception ignored) {}
+                if (rec) Rec.later(c, call, name, true);
             }
         }
         cancel(c, phone);
