@@ -427,7 +427,7 @@ function renderPerson() {
     const act = r.mine ? `<button class="act" onclick="recMenu('${r.id}')">⋯</button>` : '';
     if (r.kind === 'call')
       return `<div class="rec"><div class="h"><span class="dir ${r.dir}">${DIR[r.dir] || ''}</span>${r.dur ? `<span class="muted">${dur(r.dur)}</span>` : ''}${chip(r.area)}${act}</div><div class="when muted">${when(r.at)}${by}</div>` +
-        // 통화 글(2026-12-17 룡): 받아쓴 글은 이 통화에만 붙는다(업무 기록 노트에는 안 감). 글이 있으면 「전문 보기」, 없으면 「녹음 올리기」·「글 붙이기」
+        // 통화 글(2026-12-17 룡): 받아쓴 글은 이 통화에만 붙는다(업무 기록 노트에는 안 감). 글이 있으면 「전문 보기」, 없으면 「녹음 올리기」(「글 붙이기」 단추는 2026-12-18 룡이 없앰)
         (r.mine && r.dir !== 'missed' ? callTr(r) : '') + `</div>`;
     if (r.kind === 'gift')
       return `<div class="rec"><div class="h"><span class="dir">🎁 ${r.dir === 'get' ? '받은 선물' : '준 선물'}</span>${chip(r.area)}${act}</div><div class="body">${esc(r.body)}</div><div class="when muted">${when(r.at).split(') ')[0]})</div></div>`;
@@ -441,7 +441,7 @@ function callTr(r) {
   if (r.tr === 'done') return `<div><button class="paste" onclick="showTr('${r.id}')">📄 전문 보기</button></div>`;
   if (r.tr === 'wait') return `<div class="when muted" style="margin-top:6px">⏳ 글로 바꾸는 중 (몇 분 걸려요)</div>`;
   const fail = r.tr === 'fail' ? `<div class="when muted" style="margin-top:6px">⚠ 받아쓰기가 안 됐어요. 다시 올려 주세요</div>` : '';
-  return fail + `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="paste" onclick="recUp('${r.id}')">🎙 녹음 올리기</button><button class="paste" onclick="openPaste('${r.id}')">📋 글 붙이기</button></div>`;
+  return fail + `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="paste" onclick="recUp('${r.id}')">🎙 녹음 올리기</button></div>`;
 }
 // 녹음 올리기: 폰에서 그 통화 시각의 녹음 파일을 찾아 올린다 → 몇 분 뒤 글이 이 통화에 붙는다
 window.recUp = function (id) {
@@ -450,7 +450,7 @@ window.recUp = function (id) {
   const got = N.recUpload(id, r.at, r.dur || 0);
   if (got === 'ok') { r.tr = 'wait'; toast('올려요. 몇 분 뒤 글이 붙어요'); renderPerson(); }
   else if (got === 'perm') { N.askPerms(); toast('「음악 및 오디오」 권한을 켜 주세요'); }
-  else if (got === 'nofile') info('녹음 파일을 못 찾았어요', '이 통화 시각에 생긴 통화 녹음 파일이 폰에 없어요. 익시오 녹음 글이 있으면 복사해서 「글 붙이기」로 넣을 수 있어요.');
+  else if (got === 'nofile') info('녹음 파일을 못 찾았어요', '이 통화 시각에 생긴 통화 녹음 파일이 폰에 없어요.');
   else toast('올리지 못했어요. 다시 눌러 주세요');
 };
 // 전문 보기: 받아쓴 글 전체(나만 봐요)
@@ -461,7 +461,7 @@ window.showTr = async function (id) {
     const o = await rpc('rel_transcript', { p_id: id });
     sheet(`<h3>통화 전문</h3><div class="muted" style="margin:0 4px 8px">${when(r.at)} · 나만 봐요</div>
       <div style="white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto;font-size:14px;line-height:1.6;padding:0 4px">${esc(o.text || '글이 없어요')}</div>
-      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" style="flex:1" onclick="openPaste('${id}')">다시 붙이기</button><button class="btn" style="flex:1.4" onclick="closeSheet()">닫기</button></div>`);
+      <button class="btn full" style="margin-top:12px" onclick="closeSheet()">닫기</button>`);
   } catch (e) { sheet(`<h3>통화 전문</h3><div class="err">${esc(e.message)}</div><button class="btn full" onclick="closeSheet()">닫기</button>`); }
 };
 // 다음 생일까지(양력만)
