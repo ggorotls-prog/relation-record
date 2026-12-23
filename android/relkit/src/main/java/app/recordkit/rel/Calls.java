@@ -41,8 +41,10 @@ final class Calls {
             if (st.token().isEmpty()) { loginNotice(c); return; }
             refreshPeople(c);
             if (st.token().isEmpty()) { loginNotice(c); return; } // 로그인이 풀렸으면 멈춤(알림으로 알린다)
-            scan(c);
+            settle(c);
+            if (st.hasPeople()) scan(c); // 사람 목록을 아직 못 받았으면 등록한 사람도 처음 번호로 묻게 되므로 다음에
             send(c);
+            stopNotice(c);
             Names.sync(c); // 폰 연락처 이름 ↔ 관계 기록 이름 맞추기(통화 묻기가 늦어지지 않게 맨 뒤)
             if (st.token().isEmpty()) loginNotice(c);
         }
@@ -68,9 +70,60 @@ final class Calls {
         } catch (Exception ignored) {}
     }
 
+    // 답 안 한 번호가 그새 등록됐으면(다른 폰에서 저장, 저장은 됐는데 답이 끊김) 모아 둔 통화를 그 사람에게 옮긴다(2026-12-23).
+    // 전에는 알림을 눌러도 창이 바로 닫히고 15분마다 알림이 다시 떴다. 그새 제외 번호가 됐으면 질문을 거둔다.
+    static void settle(Context c) {
+        Store st = Store.get(c);
+        JSONObject pend = st.pending(), people = st.people();
+        Set<String> excluded = st.excluded();
+        for (String phone : Store.keys(pend)) {
+            JSONObject who = people.optJSONObject(phone);
+            if (who != null) answered(c, phone, who.optString("id"), who.optString("name"));
+            else if (excluded.contains(phone)) notPerson(c, phone);
+        }
+    }
+
+    // 통화가 안 쌓이고 있으면 알린다(2026-12-23). 통화 기록 권한이 꺼짐 · 하루 넘게 못 보냄. 하루 한 번만
+    private static final int STOP_NOTICE_ID = 998;
+
+    static void stopNotice(Context c) {
+        Store st = Store.get(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        long now = System.currentTimeMillis(), oldest = now;
+        JSONArray a = st.outbox();
+        for (int i = 0; i < a.length(); i++) { long ms = a.optJSONObject(i) == null ? 0 : a.optJSONObject(i).optLong("ms"); if (ms > 0) oldest = Math.min(oldest, ms); }
+        boolean noRead = st.readOnce() && c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED;
+        boolean noSend = now - oldest > 24L * 3600 * 1000 && now - st.lastSent() > 24L * 3600 * 1000;
+        if (!noRead && !noSend) { if (st.stopNoticeAt() > 0) { nm.cancel(STOP_NOTICE_ID); st.setStopNoticeAt(0); } return; }
+        if (now - st.stopNoticeAt() < 24L * 3600 * 1000) return;
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (open == null) return;
+        channels(nm);
+        Notification n = new Notification.Builder(c, CH_ASK)
+                .setSmallIcon(R.drawable.rel_ic_notify)
+                .setColor(0xFFA35A3C)
+                .setContentTitle("통화가 안 쌓이고 있어요")
+                .setContentText(noRead ? "통화 기록 권한이 꺼졌어요. 눌러서 켜 주세요." : "하루 넘게 통화 " + a.length() + "개를 못 보냈어요. 인터넷을 확인하고 앱을 열어 주세요.")
+                .setContentIntent(PendingIntent.getActivity(c, STOP_NOTICE_ID, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true)
+                .build();
+        try { nm.notify(STOP_NOTICE_ID, n); st.setStopNoticeAt(now); } catch (SecurityException ignored) {}
+    }
+
+    // 지금 통화 중(또는 울리는 중)인가
+    private static boolean inCall(Context c) {
+        android.media.AudioManager am = c.getSystemService(android.media.AudioManager.class);
+        return am != null && am.getMode() != android.media.AudioManager.MODE_NORMAL;
+    }
+
     private static void scan(Context c) {
+        // 통화 중에는 읽지 않는다(2026-12-23): 긴 통화를 하는 사이 온 다른 전화가 먼저 적히면, 시작 시각이 더 이른 그 긴 통화를 건너뛰었다
+        if (inCall(c)) return;
         if (c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return;
         Store st = Store.get(c);
+        st.setReadOnce();
         long last = st.lastTs();
         if (last == 0) { st.setLastTs(System.currentTimeMillis()); return; }
         JSONObject people = st.people();

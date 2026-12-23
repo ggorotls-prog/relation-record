@@ -247,8 +247,11 @@ final class Rec {
             for (File meta : metas) {
                 File audio = new File(meta.getPath().replaceAll("\\.json$", ".m4a"));
                 try {
-                    JSONObject m = new JSONObject(new String(Files.readAllBytes(meta.toPath()), StandardCharsets.UTF_8));
-                    if (!audio.exists() || System.currentTimeMillis() - m.optLong("made") > GIVE_UP_MS) { audio.delete(); meta.delete(); continue; }
+                    JSONObject m = json(new String(Files.readAllBytes(meta.toPath()), StandardCharsets.UTF_8)); // 적다 만 파일이면 빈 것 → 아래에서 치운다
+                    if (!audio.exists() || System.currentTimeMillis() - m.optLong("made") > GIVE_UP_MS) {
+                        if (audio.exists()) gaveUp(c); // 말없이 버리지 않는다(2026-12-23)
+                        audio.delete(); meta.delete(); continue;
+                    }
                     if (send(c, token, m, audio)) { audio.delete(); meta.delete(); } else ok = false;
                 } catch (Exception e) {
                     ok = false;
@@ -256,6 +259,20 @@ final class Rec {
             }
             return ok;
         }
+    }
+
+    private static void gaveUp(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        nm.createNotificationChannel(new NotificationChannel(CH, "통화 녹음 올릴까요?", NotificationManager.IMPORTANCE_HIGH));
+        Notification n = new Notification.Builder(c, CH)
+                .setSmallIcon(R.drawable.rel_ic_notify)
+                .setColor(0xFFA35A3C)
+                .setContentTitle("통화 녹음을 올리지 못했어요")
+                .setContentText("3일 동안 안 됐어요. 사람 화면 그 통화에서 「녹음 올리기」를 다시 눌러 주세요.")
+                .setAutoCancel(true)
+                .build();
+        try { nm.notify(199_999, n); } catch (SecurityException ignored) {}
     }
 
     private static boolean send(Context c, String token, JSONObject m, File audio) throws Exception {

@@ -30,13 +30,14 @@ final class Store {
         SharedPreferences.Editor e = p.edit().putString("token", t == null ? "" : t);
         // 처음 로그인하면 지금부터의 통화만 본다(지난 통화 기록을 한꺼번에 묻지 않게)
         if (t != null && !t.isEmpty() && p.getLong("lastTs", 0) == 0) e.putLong("lastTs", System.currentTimeMillis());
-        if (t == null || t.isEmpty()) e.remove("people").remove("outbox").remove("nameAsks");
+        // 로그인이 저절로 풀렸을 때(expired)는 못 보낸 통화를 남긴다(2026-12-23): 다시 들어가면 보낸다. 「나가기」로 나갈 때만 비운다
+        if (t == null || t.isEmpty()) { e.remove("people").remove("nameAsks"); if (!expired()) e.remove("outbox"); }
         else e.remove("expired");
         e.apply();
     }
 
     // 로그인이 풀림(서버가 열쇠를 거절). 「나가기」로 나간 것과 가르려고 따로 적는다. 다시 들어가면 지워진다
-    synchronized void expire() { setToken(""); p.edit().putBoolean("expired", true).apply(); }
+    synchronized void expire() { p.edit().putBoolean("expired", true).apply(); setToken(""); }
     boolean expired() { return p.getBoolean("expired", false); }
 
     // 「로그인이 풀렸어요」 알림을 마지막으로 띄운 때(하루 한 번만)
@@ -48,6 +49,7 @@ final class Store {
 
     // ---- 사람 번호(서버에서 받은 것, 내게 보이는 사람만) phone → {id,name} ----
     synchronized JSONObject people() { return obj("people"); }
+    boolean hasPeople() { return p.contains("people"); } // 로그인한 뒤 사람 목록을 한 번이라도 받았나
     synchronized void setPeople(JSONObject o) { p.edit().putString("people", o.toString()).apply(); }
 
     synchronized void addPersonPhone(String phone, String id, String name) {
@@ -168,6 +170,12 @@ final class Store {
     // 내가 고를 수 있는 일 영역(서버 rel_sync의 me.areas, 화면이 받아 둔다). 작은 창에서 쓴다
     String areas() { return p.getString("areas", "[]"); }
     void setAreas(String json) { p.edit().putString("areas", json == null ? "[]" : json).apply(); }
+
+    // 멈춤 알림(2026-12-23): 통화 기록을 한 번이라도 읽었나, 마지막으로 알린 때(하루 한 번만)
+    boolean readOnce() { return p.getBoolean("readOnce", false); }
+    void setReadOnce() { if (!readOnce()) p.edit().putBoolean("readOnce", true).apply(); }
+    long stopNoticeAt() { return p.getLong("stopNoticeAt", 0); }
+    void setStopNoticeAt(long t) { p.edit().putLong("stopNoticeAt", t).apply(); }
 
     long lastSent() { return p.getLong("lastSent", 0); }
     void setLastSent(long t) { p.edit().putLong("lastSent", t).apply(); }

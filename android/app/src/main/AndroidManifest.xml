@@ -32,7 +32,9 @@
         </intent>
     </queries>
 
+    <!-- 로그인 열쇠·못 보낸 통화가 구글 백업에 안 들어가게(2026-12-23) -->
     <application
+        android:allowBackup="false"
         android:label="관계 기록"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

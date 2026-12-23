@@ -156,6 +156,7 @@ textarea{resize:none;min-height:72px}
 'use strict';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const jq = (s) => esc(JSON.stringify(String(s == null ? '' : s))); // onclick 안에 넣는 글(이름·칸에 따옴표가 있어도 버튼이 눌리게)
 const N = window.Native || {  // 브라우저에서 화면만 볼 때
   token: () => localStorage.t || '', setToken: (t) => { localStorage.t = t; }, version: () => 'web', rpc: () => {}, pending: () => '[]',
   answered() {}, notPerson() {}, excluded: () => '[]', exclude() {}, unexclude() {}, norm: (p) => String(p).replace(/\D/g, ''),
@@ -202,7 +203,7 @@ function show(v, push) {
 }
 // 뒤로 가기: 열린 창 → 직전 화면 → 첫 화면에서만 앱 닫힘(false)
 window.appBack = function () {
-  if ($('#sheet').classList.contains('on')) { if (askDone) askDone(false); else closeSheet(); return true; }
+  if ($('#sheet').classList.contains('on')) { leaveSheet(); return true; }
   if (stack.length > 1) { stack.pop(); const v = stack[stack.length - 1]; show(v, false); if (v === 'person') renderPerson(); if (v === 'home') renderHome(); return true; }
   return false;
 };
@@ -211,7 +212,15 @@ document.querySelectorAll('.back').forEach((b) => b.onclick = () => window.appBa
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('on'), 2200); }
 function sheet(html) { $('#sheet-in').innerHTML = html; $('#sheet').classList.add('on'); }
 function closeSheet() { $('#sheet').classList.remove('on'); }
-$('#sheet').onclick = (e) => { if (e.target.id === 'sheet') { if (askDone) askDone(false); else closeSheet(); } };
+// 창에 적던 글이 있으면 창 밖을 잘못 눌러도 안 닫힌다. 한 번 더 누르면 닫힌다(2026-12-23)
+let leaveAt = 0;
+function leaveSheet() {
+  if (askDone) { askDone(false); return; }
+  const typed = [...$('#sheet-in').querySelectorAll('input:not([type=checkbox]):not([type=search]),textarea')].some((e) => e.id !== 'mg-q' && e.value !== e.defaultValue);
+  if (typed && Date.now() - leaveAt > 3000) { leaveAt = Date.now(); toast('적던 글이 있어요. 한 번 더 누르면 닫혀요'); return; }
+  leaveAt = 0; closeSheet();
+}
+$('#sheet').onclick = (e) => { if (e.target.id === 'sheet') leaveSheet(); };
 // 확인 창: 앱 안(WebView)에서는 confirm()이 안 떠서(눌러도 아무 일 없음) 화면 안 창으로 묻는다. 예 → true
 let askDone = null;
 function ask(title, note, yes) {
@@ -254,13 +263,17 @@ const isPriv = (a) => a === '개인' || ((D.me && D.me.private) || []).includes(
 const chip = (a) => `<span class="chip${isPriv(a) ? ' me' : ''}">${esc(a)}</span>`;
 
 // ---- 불러오기 ----
+let loadN = 0, loadState = 'wait'; // wait 아직 · ok 받음 · fail 못 받음
 async function load() {
+  const n = ++loadN;
   try {
-    D = await rpc('rel_sync');
+    const d = await rpc('rel_sync');
+    if (n !== loadN) return; // 늦게 온 옛 답은 버린다(방금 저장한 것이 사라져 보이지 않게)
+    D = d; loadState = 'ok';
     // 「가정」은 관계 기록에서 안 쓴다(가족은 「개인」, 2026-11-24 룡). 업무 기록 영역에는 그대로 있다
     D.me.areas = (D.me.areas || []).filter((a) => a !== '가정');
     if (N.setAreas) N.setAreas(JSON.stringify(D.me.areas || [])); // 통화 끝 작은 창에서 영역 고르기용
-  } catch (e) { toast(e.server ? '불러오지 못했어요. 아래로 당겨 다시 해 주세요. 계속 안 되면 관리자에게 말해 주세요.' : e.message); }
+  } catch (e) { if (n !== loadN) return; if (loadState !== 'ok') loadState = 'fail'; toast(e.server ? '불러오지 못했어요. 아래로 당겨 다시 해 주세요. 계속 안 되면 관리자에게 말해 주세요.' : e.message); }
   render();
   hidePtr();
   maybeGuide();
@@ -317,7 +330,7 @@ function renderHome() {
       pend.map((x) => {
         const c = (x.calls || [])[x.calls.length - 1] || {};
         return `<div class="row"><div class="grow"><div class="t">${esc(x.name || pretty(x.phone))}</div><div class="s">${x.name ? pretty(x.phone) + ' · ' : ''}${c.at ? when(c.at) + ' · ' + (DIR[c.dir] || '') : ''}${(x.calls || []).length > 1 ? ' · ' + x.calls.length + '번' : ''}</div></div>
-          <button class="btn small" onclick="openRegister('${esc(x.phone)}','${esc(x.name || '')}')">기록</button>
+          <button class="btn small" onclick="openRegister(${jq(x.phone)},${jq(x.name)})">기록</button>
           <button class="btn ghost small" onclick="notPerson('${esc(x.phone)}')">아님</button></div>`;
       }).join('') + `</div>`;
   } else $('#pending-wrap').innerHTML = '';
@@ -327,7 +340,7 @@ function renderHome() {
   const has = order.filter((a) => D.people.some((p) => p.areas.includes(a)));
   if (tab !== '전체' && !has.includes(tab)) tab = '전체';
   $('#tabs').innerHTML = D.people.length ? ['전체'].concat(has).map((a) =>
-    `<button class="chip btnchip${a === tab ? ' sel' : ''}" style="margin:0;flex:0 0 auto" onclick="setTab('${a}')">${esc(a)}</button>`).join('') : '';
+    `<button class="chip btnchip${a === tab ? ' sel' : ''}" style="margin:0;flex:0 0 auto" onclick="setTab(${jq(a)})">${esc(a)}</button>`).join('') : '';
 
   // 사람 목록: 최근 연락한 순(영역 탭이면 그 영역에서 마지막으로 연락한 날)
   const last = {};
@@ -341,6 +354,7 @@ function renderHome() {
     const noName = /^[0-9 -]+$/.test(p.name);
     return `<div class="row tap" onclick="openPerson('${p.id}')"><div class="grow"><div class="t">${esc(p.name)}</div>${noName ? '<div class="s" style="color:var(--accent)">이름을 달아 주세요 (고치기)</div>' : ''}<div>${p.areas.map(chip).join('')}</div></div><div class="s">${ago(last[p.id])}</div></div>`;
   }).join('')
+    : loadState === 'wait' ? '<div class="empty">불러오는 중…</div>' : loadState === 'fail' ? '<div class="empty">사람을 불러오지 못했어요.<br><button class="btn small" style="margin-top:8px" onclick="load()">다시 불러오기</button></div>'
     : `<div class="empty">${q ? '찾는 사람이 없어요' : '아직 등록한 사람이 없어요. 처음 보는 번호와 통화하면 알림으로 물어요.'}</div>`;
 }
 let tab = '전체';
@@ -394,12 +408,15 @@ window.pickName = function (i, which) {
 window.notPerson = function (phone) { N.notPerson(phone); toast('이번 통화는 기록 안 해요. 다시 통화하면 또 물어요'); renderHome(); };
 
 // ---- 사람 한 명 ----
+const drafts = {}; // 사람마다 적던 메모(다른 사람에게 저장되지 않게, 2026-12-23)
+$('#m-body').oninput = () => { drafts[cur] = $('#m-body').value; };
 window.openPerson = function (id) { cur = id; show('person'); renderPerson(); };
 function personOf(id) { return D.people.find((p) => p.id === id); }
 function renderPerson() {
   const p = personOf(cur);
   if (!p) { window.appBack(); return; }
   $('#p-name').textContent = p.name;
+  if ($('#m-body').value !== (drafts[cur] || '')) $('#m-body').value = drafts[cur] || '';
   $('#p-info').innerHTML = `<div>${p.areas.map(chip).join('')}</div><div class="muted" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.phones.map(pretty).join(' · ') || '번호 없음'}</div>`;
   const opts = myAreas();
   if (!memoArea || !opts.includes(memoArea)) memoArea = p.areas.find((a) => opts.includes(a)) || '개인';
@@ -544,14 +561,14 @@ function myAreas() { return (D.me.areas || []).concat(['개인']); }
 $('#p-edit').onclick = () => { const p = personOf(cur); if (p) openForm(p, '', ''); };
 $('#m-area').onclick = () => {
   sheet(`<h3>이 메모는 무슨 일인가요?</h3>` + myAreas().map((a) =>
-    `<button class="opt" onclick="setMemoArea('${a}')">${chip(a)}</button>`).join(''));
+    `<button class="opt" onclick="setMemoArea(${jq(a)})">${chip(a)}</button>`).join(''));
 };
 window.setMemoArea = function (a) { memoArea = a; closeSheet(); renderPerson(); };
 $('#m-save').onclick = async () => {
-  const body = $('#m-body').value.trim();
+  const body = $('#m-body').value.trim(), who = cur;
   if (!body) { toast('메모를 적어 주세요'); return; }
   $('#m-save').disabled = true;
-  try { await rpc('rel_add_memo', { p_person: cur, p_area: memoArea, p_body: body }); $('#m-body').value = ''; toast('저장했어요'); await load(); }
+  try { await rpc('rel_add_memo', { p_person: who, p_area: memoArea, p_body: body }); if ((drafts[who] || '').trim() === body) delete drafts[who]; if (cur === who) $('#m-body').value = drafts[who] || ''; toast('저장했어요'); await load(); }
   catch (e) { toast(e.message); }
   $('#m-save').disabled = false;
 };
@@ -602,7 +619,7 @@ window.recMenu = function (id) {
   const p = personOf(r.person_id);
   const areas = myAreas().filter((a) => a === '개인' || (p && p.areas.includes(a)));
   sheet(`<h3>${r.kind === 'call' ? '이 통화' : r.kind === 'gift' ? '이 선물' : r.kind === 'act' ? '이 행동' : '이 메모'}</h3><div class="muted" style="margin:0 4px 8px">영역 바꾸기</div>` +
-    areas.map((a) => `<button class="opt" onclick="setArea('${id}','${a}')">${chip(a)} ${a === r.area ? '✓' : ''}</button>`).join('') +
+    areas.map((a) => `<button class="opt" onclick="setArea('${id}',${jq(a)})">${chip(a)} ${a === r.area ? '✓' : ''}</button>`).join('') +
     `<button class="opt" style="color:#b3261e" onclick="delRec('${id}')">지우기</button>`);
 };
 window.setArea = async function (id, a) { closeSheet(); try { await rpc('rel_set_area', { p_id: id, p_area: a }); await load(); } catch (e) { toast(e.message); } };
@@ -640,7 +657,7 @@ function renderAreas() {
   const opts = myAreas();
   $('#f-areas').innerHTML = opts.map((a) => {
     const i = form.areas.indexOf(a);
-    return `<button class="chip btnchip${i >= 0 ? ' sel' : ''}" onclick="toggleArea('${a}')">${i === 0 ? '① ' : ''}${esc(a)}</button>`;
+    return `<button class="chip btnchip${i >= 0 ? ' sel' : ''}" onclick="toggleArea(${jq(a)})">${i === 0 ? '① ' : ''}${esc(a)}</button>`;
   }).join('');
   const main = form.areas[0];
   $('#f-area-help').textContent = (main ? `통화는 「${main}」에 들어가요. ` : '') + '여러 개 고르면 ①에 통화가 들어가요. 「개인」 = 일이 아닌 사람(친구·가족). 영역은 분류일 뿐, 관계 기록은 모두 나만 봐요.';
@@ -777,9 +794,12 @@ $('#s-out').onclick = async () => {
   if (!(await ask('이 폰에서 나갈까요?', '나가 있는 동안 통화가 쌓이지 않아요.', '나가기'))) return;
   try { await rpc('rel_logout'); } catch (e) {}
   N.setToken(''); show('login');
+  for (const k in drafts) delete drafts[k]; forget();
 };
 
 // ---- 로그인 ----
+// 화면에 남은 기록을 비운다: 나간 뒤 다른 사람이 들어왔을 때 앞사람 기록이 안 보이게(2026-12-23)
+function forget() { D = { me: { name: '', areas: [] }, people: [], records: [] }; cur = null; loadState = 'wait'; loadN++; renderHome(); }
 $('#l-go').onclick = async () => {
   const id = $('#l-id').value.trim(), pw = $('#l-pw').value;
   if (!id || !pw) { $('#l-err').textContent = '아이디와 비밀번호를 적어 주세요.'; return; }
@@ -789,7 +809,7 @@ $('#l-go').onclick = async () => {
   if (r.status === 0) { $('#l-err').textContent = '인터넷이 안 돼요.'; return; }
   if (!r.data || r.data.error || !r.data.token) { $('#l-err').textContent = (r.data && r.data.error) || '들어가지 못했어요.'; return; }
   $('#l-pw').value = '';
-  N.setToken(r.data.token);
+  N.setToken(r.data.token); forget();
   show('home'); load();
 };
 

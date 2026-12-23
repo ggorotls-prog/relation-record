@@ -145,7 +145,7 @@ final class Updater {
         synchronized (LOCK) {
             try {
                 Net.Result r = Net.get("/app/version.json?t=" + System.currentTimeMillis());
-                if (r.status != 200) return;
+                if (r.status != 200) { if (retry) tellFail(ctx, "새 버전 정보를 못 받았어요"); return; }
                 JSONObject v = new JSONObject(r.body);
                 int code = v.optInt("versionCode", 0);
                 if (code <= BuildConfig.VERSION_CODE) return;
@@ -165,13 +165,20 @@ final class Updater {
                     notify(ctx, TITLE, TEXT, openApp(ctx));
                     return;
                 }
-                File apk = download(ctx, Net.BASE + v.optString("apk", "/app/relation-record.apk"));
-                if (apk == null || !v.optString("sha256").equalsIgnoreCase(sha256(apk))) return; // 받다 끊기면 다음에
+                // 주소 끝에 버전을 붙인다: 막 올린 뒤 10분쯤은 옛 파일이 와서 지문이 안 맞던 일을 막는다
+                File apk = download(ctx, Net.BASE + v.optString("apk", "/app/relation-record.apk") + "?v=" + code);
+                if (apk == null || !v.optString("sha256").equalsIgnoreCase(sha256(apk))) { tellFail(ctx, "새 버전을 다 받지 못했어요"); return; }
                 install(ctx, apk);
-            } catch (Exception ignored) {
-                // 인터넷이 안 되면 다음 확인 때
+            } catch (Exception e) {
+                if (retry) tellFail(ctx, "새 버전을 받다가 끊겼어요");
             }
         }
+    }
+
+    // 「업데이트」를 눌렀는데 아무 일도 안 일어난 것처럼 보이지 않게(2026-12-23). 앱을 다시 열면 「업데이트」 창이 한 번 더 뜬다
+    private static void tellFail(Context ctx, String why) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("asked").remove("askedAt").apply();
+        notify(ctx, "업데이트하지 못했어요", why + ". 인터넷을 확인하고 앱을 다시 열어 「업데이트」를 눌러 주세요", openApp(ctx));
     }
 
     private static File download(Context ctx, String url) throws Exception {
