@@ -183,8 +183,19 @@ async function rpc(fn, args) {
     const e = new Error(r.data && r.data.code === 'PGRST202' ? '이 기능은 아직 준비 중이에요. 관리자에게 말해 주세요.' : FAIL);
     e.server = true; throw e;
   }
-  if (r.data && r.data.error) throw new Error(r.data.error);
+  if (r.data && r.data.error) throw Object.assign(new Error(r.data.error), { data: r.data });
   return r.data;
+}
+// 메모·선물·먼저 한 행동 저장(2026-12-24): 누를 때마다 표(p_key)를 붙인다. 답을 못 받아 같은 내용을 다시 누르면 같은 표라 한 줄만,
+// 저장된 뒤 같은 글을 또 적으면 새 표라 두 줄이 남는다. 표는 10분만 쓴다(며칠 뒤 같은 글을 적으면 새 기록이다)
+const onceKeys = {};
+async function rpcOnce(fn, args) {
+  const same = JSON.stringify(args);
+  const old = onceKeys[fn];
+  if (!old || old.same !== same || Date.now() - old.at > 600000) onceKeys[fn] = { same, at: Date.now(), key: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) };
+  const r = await rpc(fn, Object.assign({ p_key: onceKeys[fn].key }, args));
+  delete onceKeys[fn];
+  return r;
 }
 
 // ---- 상태 ----
@@ -534,7 +545,7 @@ window.saveGift = async function () {
   const body = $('#g-body').value.trim();
   if (!body) { $('#g-err').textContent = '무엇을 주고받았는지 적어 주세요.'; return; }
   $('#g-save').disabled = true;
-  try { await rpc('rel_add_gift', { p_person: cur, p_dir: giftDir, p_date: $('#g-date').value || null, p_body: body }); closeSheet(); toast('저장했어요'); await load(); }
+  try { await rpcOnce('rel_add_gift', { p_person: cur, p_dir: giftDir, p_date: $('#g-date').value || null, p_body: body }); closeSheet(); toast('저장했어요'); await load(); }
   catch (e) { $('#g-err').textContent = e.message; $('#g-save').disabled = false; }
 };
 // 먼저 한 행동: 날짜 · 상황(비워도 됨) · 먼저 한 행동
@@ -554,7 +565,7 @@ window.saveAct = async function () {
   const body = $('#a-body').value.trim();
   if (!body) { $('#a-err').textContent = '먼저 한 행동을 적어 주세요.'; return; }
   $('#a-save').disabled = true;
-  try { await rpc('rel_add_act', { p_person: cur, p_date: $('#a-date').value || null, p_situation: $('#a-sit').value.trim(), p_body: body }); closeSheet(); toast('저장했어요'); await load(); }
+  try { await rpcOnce('rel_add_act', { p_person: cur, p_date: $('#a-date').value || null, p_situation: $('#a-sit').value.trim(), p_body: body }); closeSheet(); toast('저장했어요'); await load(); }
   catch (e) { $('#a-err').textContent = e.message; $('#a-save').disabled = false; }
 };
 function myAreas() { return (D.me.areas || []).concat(['개인']); }
@@ -568,7 +579,7 @@ $('#m-save').onclick = async () => {
   const body = $('#m-body').value.trim(), who = cur;
   if (!body) { toast('메모를 적어 주세요'); return; }
   $('#m-save').disabled = true;
-  try { await rpc('rel_add_memo', { p_person: who, p_area: memoArea, p_body: body }); if ((drafts[who] || '').trim() === body) delete drafts[who]; if (cur === who) $('#m-body').value = drafts[who] || ''; toast('저장했어요'); await load(); }
+  try { await rpcOnce('rel_add_memo', { p_person: who, p_area: memoArea, p_body: body }); if ((drafts[who] || '').trim() === body) delete drafts[who]; if (cur === who) $('#m-body').value = drafts[who] || ''; toast('저장했어요'); await load(); }
   catch (e) { toast(e.message); }
   $('#m-save').disabled = false;
 };
@@ -696,11 +707,25 @@ $('#f-save').onclick = async () => {
   if (!form.areas.length) { $('#f-err').textContent = '영역을 하나 이상 골라 주세요.'; return; }
   $('#f-save').disabled = true;
   try {
-    const r = await rpc('rel_save_person', { p_id: form.id, p_name: name, p_areas: form.areas, p_phones: phones });
+    const body = { p_id: form.id, p_name: name, p_areas: form.areas, p_phones: phones }, f = form, asked = name + '/' + phones;
+    // 「같이 쓰는 번호」라고 답한 뒤 저장이 끊겨 다시 누른 것이면 그 답 그대로 보낸다
+    let shared = f.shared === asked;
+    if (shared) body.p_share = true;
+    const r = await rpc('rel_save_person', body).catch(async (e) => {
+      // 가족처럼 한 번호를 같이 쓰면 묻고 따로 등록한다(2026-12-24)
+      if (!e.data || !e.data.shared) throw e;
+      // add = 이미 있는 사람에게 남의 번호를 더하는 것 · owner = 먼저 등록해서 통화가 들어갈 사람
+      const d = e.data;
+      if (!(await ask(d.add ? `이 번호는 이미 「${d.shared}」 번호예요. 「${name}」에게도 더할까요?` : `이 번호는 이미 「${d.shared}」 번호예요. 「${name}」도 따로 등록할까요?`,
+        `한 번호를 같이 쓰는 사람일 때만 눌러 주세요. 통화는 먼저 등록한 「${d.owner || d.shared}」에게 들어가요.`, d.add ? '번호 더하기' : '따로 등록'))) throw e;
+      shared = true; f.shared = asked;
+      return rpc('rel_save_person', { ...body, p_share: true });
+    });
     // 답 안 한 번호였으면 모아 둔 통화를 이 사람에게
     let pend = []; try { pend = JSON.parse(N.pending()); } catch (e) {}
-    for (const x of pend) if (phones.includes(x.phone)) N.answered(x.phone, r.id, name);
-    if (N.nameSaved) { N.nameSaved(r.id); N.syncNow(); } // 폰 연락처 이름도 이 이름으로(연락처에 없으면 새로 만든다)
+    if (!shared) for (const x of pend) if (phones.includes(x.phone)) N.answered(x.phone, r.id, name); // 같이 쓰는 번호면 syncNow가 번호 주인에게 옮긴다
+    if (shared) N.syncNow(); // 번호는 먼저 등록한 사람 것이라 폰 연락처 이름은 그대로 둔다
+    else if (N.nameSaved) { N.nameSaved(r.id); N.syncNow(); } // 폰 연락처 이름도 이 이름으로(연락처에 없으면 새로 만든다)
     toast('저장했어요');
     await load();
     cur = r.id; stack.length = 0; stack.push('home'); show('person'); renderPerson();
@@ -740,7 +765,9 @@ window.mergeWith = async function (id) {
 // 알림 [기록]에서 열림
 window.openRegister = function (phone, name) {
   if (!N.token()) { show('login'); return; }
-  const p = D.people.find((x) => x.phones.includes(phone));
+  const ps = D.people.filter((x) => x.phones.includes(phone)), p = ps[0];
+  // 한 번호를 둘이 쓰면 폰이 먼저 등록한 사람에게 넣는다(여기 목록은 이름순이라 누가 먼저인지 모른다)
+  if (ps.length > 1) { N.syncNow(); toast('같이 쓰는 번호예요. 통화는 먼저 등록한 사람에게 들어가요'); stack.length = 0; stack.push('home'); show('home'); renderHome(); return; }
   if (p) { N.answered(phone, p.id, p.name); toast('이미 등록된 ' + p.name + '님이에요'); cur = p.id; show('person'); renderPerson(); return; }
   stack.length = 0; stack.push('home');
   openForm(null, phone, name);
