@@ -18,3 +18,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // 구글 로그인용 크롬 창(업무·영성·건강 기록과 같은 판)
+    implementation 'androidx.browser:browser:1.8.0'
+}

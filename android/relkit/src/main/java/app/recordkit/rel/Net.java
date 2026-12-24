@@ -76,7 +76,7 @@ public final class Net {
         return r != null && r.status >= 400 && r.body != null && r.body.contains("\"auth\"");
     }
 
-    private static Result read(HttpURLConnection c) throws Exception {
+    static Result read(HttpURLConnection c) throws Exception {
         int code = c.getResponseCode();
         InputStream s = code < 400 ? c.getInputStream() : c.getErrorStream();
         ByteArrayOutputStream buf = new ByteArrayOutputStream();

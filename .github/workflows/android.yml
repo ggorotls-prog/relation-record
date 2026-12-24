@@ -86,6 +86,18 @@ jobs:
             adb logcat -c
             adb shell am start -W -n app.relrecord/.MainActivity
             sleep 5
+            # 구글 로그인(2026-12-24): 단추를 누르면 크롬 창이 열리고, 앱 전용 주소로 돌아온 (가짜) 답을 받아 실제 서버에 물은 뒤 안내가 나오는지
+            adb shell uiautomator dump /sdcard/g.xml >/dev/null 2>&1; adb shell cat /sdcard/g.xml > g1.xml; B=$(grep -o 'text="Google로 계속하기"[^>]*bounds="[^"]*"' g1.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/'); [ -n "$B" ] || { grep -o 'text="[^"]*"' g1.xml | head -20; echo "구글 단추가 없어요"; exit 1; }; set -- $B; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
+            sleep 8
+            adb shell dumpsys activity activities | grep -E 'topResumedActivity' | tee gtop.txt; if grep -q 'app.relrecord/' gtop.txt; then echo '구글 창이 안 열렸어요'; exit 1; fi
+            adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'app.relrecord://auth?code=abcdef12-fake-0000-test'
+            sleep 10
+            adb shell dumpsys activity activities | grep -E 'topResumedActivity' | tee gtop2.txt; grep -q 'app.relrecord/.MainActivity' gtop2.txt || { echo '첫 화면으로 안 돌아왔어요'; exit 1; }
+            adb exec-out screencap -p > shot-google.png || true
+            adb shell uiautomator dump /sdcard/g.xml >/dev/null 2>&1; adb shell cat /sdcard/g.xml > g2.xml; grep -q '구글 로그인이 끝나지 않았어요' g2.xml || { grep -o 'text="[^"]*"' g2.xml | head -20; echo '구글 답 안내가 안 나왔어요'; exit 1; }
+            adb logcat -d -b crash > crashG.txt || true; if grep -q 'FATAL EXCEPTION' crashG.txt; then cat crashG.txt; exit 1; fi; echo '구글 로그인 길 OK'
+            adb shell am force-stop app.relrecord; adb shell am start -W -n app.relrecord/.MainActivity
+            sleep 5
             adb emu gsm call 01012345678 || true
             sleep 3
             adb emu gsm accept 01012345678 || true

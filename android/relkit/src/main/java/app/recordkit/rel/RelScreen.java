@@ -56,6 +56,7 @@ public class RelScreen extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 loaded = true;
                 openFromIntent();
+                flushGoogle();
                 onPageReady();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; } // 앱 밖으로 안 나감
@@ -103,10 +104,39 @@ public class RelScreen extends Activity {
 
     // 알림의 [기록]으로 열렸으면 그 번호의 등록 화면을 연다
     private void take(Intent i) {
+        String code = GoogleAuth.code(this, i);
+        if (code != null) { googleBack(code); return; }
         if (i != null && ACTION_REGISTER.equals(i.getAction())) {
             openPhone = i.getStringExtra("phone");
             openName = i.getStringExtra("name");
         }
+    }
+
+    // ── 구글 로그인(2026-12-24, GoogleAuth) ── 결과는 화면의 onGoogle(답)으로. 화면이 아직 안 열렸으면 열린 뒤에
+    private String googleMsg;
+
+    /** 앱 전용 주소를 받는 앱만 true(관계 기록 앱). 라이프 RPG는 자기 로그인으로 저절로 들어온다 */
+    protected boolean canGoogle() { return false; }
+
+    private void googleBack(String code) {
+        if (!GoogleAuth.pending(this)) return; // 같은 답이 두 번 온 것
+        tellGoogle("{\"wait\":true}");
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            JSONObject r = GoogleAuth.finish(app, code, "rel_google_login");
+            if (r != null) runOnUiThread(() -> tellGoogle(r.toString()));
+        }).start();
+    }
+
+    private void tellGoogle(String json) {
+        googleMsg = json;
+        if (loaded) flushGoogle();
+    }
+
+    private void flushGoogle() {
+        if (googleMsg == null) return;
+        js("window.onGoogle && onGoogle(" + googleMsg + ")");
+        googleMsg = null;
     }
 
     private void openFromIntent() {
@@ -231,6 +261,12 @@ public class RelScreen extends Activity {
         }
 
         @JavascriptInterface public String version() { return Rel.version(RelScreen.this); }
+
+        // 구글 로그인: 되는 앱인지 · 크롬 창 열기
+        @JavascriptInterface public boolean canGoogle() { return RelScreen.this.canGoogle(); }
+        @JavascriptInterface public void googleGo(boolean pick) {
+            runOnUiThread(() -> { if (!GoogleAuth.open(RelScreen.this, pick)) tellGoogle("{\"error\":\"구글 화면을 열지 못했어요. 다시 눌러 주세요.\"}"); });
+        }
 
         // 서버 부르기: 끝나면 화면의 __rpc(cb, status, body)
         @JavascriptInterface public void rpc(String fn, String json, String cb) {

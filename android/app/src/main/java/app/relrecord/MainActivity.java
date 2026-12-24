@@ -10,6 +10,9 @@ public class MainActivity extends app.recordkit.rel.RelScreen {
     private boolean backFromSecurity; // 「업데이트」를 눌러 보안 화면에 갔다 왔는지
 
     @Override
+    protected boolean canGoogle() { return true; }
+
+    @Override
     protected void checkUpdate() {
         android.content.Context app = getApplicationContext();
         boolean retry = backFromSecurity;
