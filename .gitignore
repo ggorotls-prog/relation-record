@@ -9,3 +9,7 @@ android/local.properties
 .env.*
 *.jks
 *.keystore
+
+# DB 작업 파일은 드라이브에만: ★프로그램\개인\DB 작업 파일 (레포에 안 올림) (2026-12-24)
+sql/
+새-sql/
