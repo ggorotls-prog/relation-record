@@ -1,0 +1,5 @@
+# 사이트(github.io)로 내보내지 않을 것. 코드·설명서는 레포 안에만 둔다(2026-12-24 룡 「추천대로」).
+exclude:
+  - android
+  - README.md
+  - sql
