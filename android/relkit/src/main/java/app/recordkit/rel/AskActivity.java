@@ -82,6 +82,21 @@ public class AskActivity extends Activity {
         show(getIntent());
     }
 
+    // 창이 뜬 뒤 0.5초는 누르는 것을 안 받는다(2026-12-25): 끊자마자 떠서, 「통화 종료」를 누르던 손가락이 같은 자리의 [올림]에 닿을 수 있다
+    private long shownAt;
+    private boolean early;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) early = android.os.SystemClock.uptimeMillis() - shownAt < 500;
+        return early || super.dispatchTouchEvent(e);
+    }
+
+    private void shown() {
+        shownAt = android.os.SystemClock.uptimeMillis();
+        getWindow().getDecorView().post(() -> shownAt = android.os.SystemClock.uptimeMillis());
+    }
+
     @Override
     protected void onDestroy() {
         if (live == this) live = null;
@@ -119,6 +134,7 @@ public class AskActivity extends Activity {
     }
 
     private void show(Intent i) {
+        shown();
         if (i.hasExtra("recKey")) { showRec(i); return; }
         recKey = null;
         callKey = "";

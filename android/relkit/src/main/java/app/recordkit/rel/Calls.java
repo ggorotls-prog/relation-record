@@ -43,7 +43,7 @@ final class Calls {
             refreshPeople(c);
             if (st.token().isEmpty()) { loginNotice(c); return; } // 로그인이 풀렸으면 멈춤(알림으로 알린다)
             settle(c);
-            if (st.hasPeople()) scan(c); // 사람 목록을 아직 못 받았으면 등록한 사람도 처음 번호로 묻게 되므로 다음에
+            if (st.hasPeople()) scan(c, 0); // 사람 목록을 아직 못 받았으면 등록한 사람도 처음 번호로 묻게 되므로 다음에
             send(c);
             stopNotice(c);
             Names.sync(c); // 폰 연락처 이름 ↔ 관계 기록 이름 맞추기(통화 묻기가 늦어지지 않게 맨 뒤)
@@ -54,14 +54,18 @@ final class Calls {
     }
 
     // 끊자마자 읽고 묻기만(인터넷을 안 쓴다: 폰에 있는 사람 목록으로). 보내기는 이어서 도는 작업이 한다. 다른 작업이 읽는 중이면 그 작업에 맡긴다
+    // 폰이 통화 기록을 언제 쓰는지는 폰마다 달라, 정해 놓고 기다리지 않고 방금 끊은 통화가 보일 때까지 0.15초마다 본다(길어야 6초)
     static void quick(Context c) throws InterruptedException {
         if (Rel.quiet(c)) return;
-        if (!LOCK.tryLock(3, java.util.concurrent.TimeUnit.SECONDS)) return;
-        try {
-            Store st = Store.get(c);
-            if (!st.token().isEmpty() && st.hasPeople()) scan(c);
-        } finally {
-            LOCK.unlock();
+        final long hung = System.currentTimeMillis(), until = android.os.SystemClock.elapsedRealtime() + 6_000;
+        for (long left; (left = until - android.os.SystemClock.elapsedRealtime()) > 0; Thread.sleep(left > 4_000 ? 150 : 400)) {
+            if (!LOCK.tryLock(left, java.util.concurrent.TimeUnit.MILLISECONDS)) return;
+            try {
+                Store st = Store.get(c);
+                if (st.token().isEmpty() || !st.hasPeople() || scan(c, hung)) return;
+            } finally {
+                LOCK.unlock();
+            }
         }
     }
 
@@ -133,35 +137,51 @@ final class Calls {
         return am != null && am.getMode() != android.media.AudioManager.MODE_NORMAL;
     }
 
+    // 끊자마자(quick)는 전화 상태만 본다(2026-12-25): 위 소리 상태는 끊는 소리가 끝날 때까지 1초 넘게 「통화 중」으로 남아 물음이 늦어진다.
+    // 긴 통화를 건너뛰는 일은 이제 BACK_MS가 막는다. 그새 또 울리거나 걸면 그 통화가 끝난 뒤에 묻는다
+    private static boolean ringing(Context c) {
+        try {
+            android.telephony.TelephonyManager tm = c.getSystemService(android.telephony.TelephonyManager.class);
+            return tm != null && tm.getCallState() != android.telephony.TelephonyManager.CALL_STATE_IDLE;
+        } catch (SecurityException e) { return inCall(c); }
+    }
+
     // 이만큼 앞까지 다시 읽는다(2026-12-25): 긴 통화를 하는 사이 온 다른 전화가 먼저 적히고, 끊은 뒤 긴 통화 줄이 늦게 써지면
     // 시작이 더 이른 긴 통화를 영영 건너뛰었다. 이미 읽은 통화는 seenCalls로 건너뛴다
     private static final long BACK_MS = 6 * 3600_000L;
 
-    private static void scan(Context c) {
+    // hung = 방금 끊은 때(quick) 또는 0(예약한 작업). quick이면 방금 끊은 통화를 읽었는지 돌려준다
+    private static boolean scan(Context c, long hung) {
         // 통화 중에는 읽지 않는다(2026-12-23): 긴 통화를 하는 사이 온 다른 전화가 먼저 적히면, 시작 시각이 더 이른 그 긴 통화를 건너뛰었다
-        if (inCall(c)) return;
-        if (c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return;
+        if (hung > 0 ? ringing(c) : inCall(c)) return false;
+        if (c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return false;
         Store st = Store.get(c);
         st.setReadOnce();
         long last = st.lastTs();
-        if (last == 0) { st.setLastTs(System.currentTimeMillis()); return; }
+        if (last == 0) { st.setLastTs(System.currentTimeMillis()); return false; }
         JSONObject people = st.people();
         Set<String> excluded = st.excluded();
         long newest = last;
         Set<String> seen = st.seenCalls();
         boolean first = seen == null; // 이 방식이 처음이면 lastTs까지는 전에 읽은 통화다
         if (first) seen = new HashSet<>();
+        boolean changed = first, got = false;
         Intent pop = null; // 작은 창은 마지막 한 통만. 나머지는 알림으로 남는다
         String[] cols = {CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION};
         try (Cursor cur = c.getContentResolver().query(CallLog.Calls.CONTENT_URI, cols,
                 CallLog.Calls.DATE + " > ?", new String[]{String.valueOf(last - BACK_MS)}, CallLog.Calls.DATE + " ASC")) {
-            if (cur == null) return;
+            if (cur == null) return false;
             while (cur.moveToNext()) {
                 String phone = norm(cur.getString(0));
                 int type = cur.getInt(1);
                 long at = cur.getLong(2);
                 int dur = cur.getInt(3);
-                if (!seen.add(at + "_" + phone) || first && at <= last) continue;
+                boolean old = first && at <= last;
+                if (hung > 0 && dur == 0 && !old) continue; // 끊자마자는 길이가 아직 안 적혔을 수 있다. 물을 것도 없으니 예약한 작업이 읽는다
+                if (!seen.add(at + "_" + phone)) continue;
+                changed = true;
+                if (old) continue;
+                if (at + dur * 1000L >= hung - 90_000) got = true; // 통화 기록의 길이에는 신호 가던 시간이 빠져 있어 넉넉히 본다
                 newest = Math.max(newest, at);
                 String dir = dir(type);
                 if (phone.length() < 7 || dir == null) continue; // 번호 숨김·음성사서함 등
@@ -188,11 +208,14 @@ final class Calls {
         } catch (Exception ignored) {
             // 권한이 막혔거나 통화 기록을 못 읽으면 다음 번에
         }
-        final long cut = newest - BACK_MS;
-        seen.removeIf(k -> Rec.startOf(k) <= cut);
-        st.setRead(newest, seen);
+        if (changed) {
+            final long cut = newest - BACK_MS;
+            seen.removeIf(k -> Rec.startOf(k) <= cut);
+            st.setRead(newest, seen);
+        }
         // 통화가 끝났을 때 화면 아래 작은 창으로 바로 묻는다(「다른 앱 위에 표시」를 켰을 때만). 알림은 그대로 남는다
         if (pop != null && android.provider.Settings.canDrawOverlays(c)) try { c.startActivity(pop); } catch (Exception ignored) {}
+        return got;
     }
 
     // 보낼 통화를 서버로. 다 보냈거나 보낼 게 없으면 true
