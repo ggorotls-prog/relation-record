@@ -47,6 +47,10 @@ final class Store {
     long lastTs() { return p.getLong("lastTs", 0); }
     void setLastTs(long t) { p.edit().putLong("lastTs", t).apply(); }
 
+    // 이미 읽은 통화(시각_번호, 최근 것만). 긴 통화가 뒤늦게 적혀도 빠지지 않게 lastTs보다 앞까지 다시 읽을 때 건너뛸 것. 아직 없으면 null
+    Set<String> seenCalls() { return p.contains("seenCalls") ? new HashSet<>(p.getStringSet("seenCalls", new HashSet<>())) : null; }
+    void setRead(long t, Set<String> seen) { p.edit().putLong("lastTs", t).putStringSet("seenCalls", seen).apply(); }
+
     // ---- 사람 번호(서버에서 받은 것, 내게 보이는 사람만) phone → {id,name} ----
     synchronized JSONObject people() { return obj("people"); }
     boolean hasPeople() { return p.contains("people"); } // 로그인한 뒤 사람 목록을 한 번이라도 받았나

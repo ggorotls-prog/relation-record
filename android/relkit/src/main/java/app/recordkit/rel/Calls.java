@@ -133,6 +133,10 @@ final class Calls {
         return am != null && am.getMode() != android.media.AudioManager.MODE_NORMAL;
     }
 
+    // 이만큼 앞까지 다시 읽는다(2026-12-25): 긴 통화를 하는 사이 온 다른 전화가 먼저 적히고, 끊은 뒤 긴 통화 줄이 늦게 써지면
+    // 시작이 더 이른 긴 통화를 영영 건너뛰었다. 이미 읽은 통화는 seenCalls로 건너뛴다
+    private static final long BACK_MS = 6 * 3600_000L;
+
     private static void scan(Context c) {
         // 통화 중에는 읽지 않는다(2026-12-23): 긴 통화를 하는 사이 온 다른 전화가 먼저 적히면, 시작 시각이 더 이른 그 긴 통화를 건너뛰었다
         if (inCall(c)) return;
@@ -144,16 +148,20 @@ final class Calls {
         JSONObject people = st.people();
         Set<String> excluded = st.excluded();
         long newest = last;
+        Set<String> seen = st.seenCalls();
+        boolean first = seen == null; // 이 방식이 처음이면 lastTs까지는 전에 읽은 통화다
+        if (first) seen = new HashSet<>();
         Intent pop = null; // 작은 창은 마지막 한 통만. 나머지는 알림으로 남는다
         String[] cols = {CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION};
         try (Cursor cur = c.getContentResolver().query(CallLog.Calls.CONTENT_URI, cols,
-                CallLog.Calls.DATE + " > ?", new String[]{String.valueOf(last)}, CallLog.Calls.DATE + " ASC")) {
+                CallLog.Calls.DATE + " > ?", new String[]{String.valueOf(last - BACK_MS)}, CallLog.Calls.DATE + " ASC")) {
             if (cur == null) return;
             while (cur.moveToNext()) {
                 String phone = norm(cur.getString(0));
                 int type = cur.getInt(1);
                 long at = cur.getLong(2);
                 int dur = cur.getInt(3);
+                if (!seen.add(at + "_" + phone) || first && at <= last) continue;
                 newest = Math.max(newest, at);
                 String dir = dir(type);
                 if (phone.length() < 7 || dir == null) continue; // 번호 숨김·음성사서함 등
@@ -180,7 +188,9 @@ final class Calls {
         } catch (Exception ignored) {
             // 권한이 막혔거나 통화 기록을 못 읽으면 다음 번에
         }
-        if (newest > last) st.setLastTs(newest);
+        final long cut = newest - BACK_MS;
+        seen.removeIf(k -> Rec.startOf(k) <= cut);
+        st.setRead(newest, seen);
         // 통화가 끝났을 때 화면 아래 작은 창으로 바로 묻는다(「다른 앱 위에 표시」를 켰을 때만). 알림은 그대로 남는다
         if (pop != null && android.provider.Settings.canDrawOverlays(c)) try { c.startActivity(pop); } catch (Exception ignored) {}
     }
@@ -205,10 +215,10 @@ final class Calls {
     }
 
     // [기록]으로 등록을 마친 번호: 모아 둔 통화를 그 사람 기록으로 옮기고 알림을 닫는다
-    static void answered(Context c, String phone, String personId, String name) { answered(c, phone, personId, name, false); }
+    static void answered(Context c, String phone, String personId, String name) { answered(c, phone, personId, name, null); }
 
-    // rec = 작은 창에서 「녹음도 올림」을 켬: 그 번호의 모아 둔 통화 녹음을 묻지 않고 올린다
-    static void answered(Context c, String phone, String personId, String name, boolean rec) {
+    // recKey = 작은 창에서 「녹음도 올림」을 켠 그 통화 하나만 올린다. 그 번호의 답 안 한 다른 통화는 올리지 않는다(2026-12-25)
+    static void answered(Context c, String phone, String personId, String name, String recKey) {
         Store st = Store.get(c);
         st.addPersonPhone(phone, personId, name);
         JSONObject x = st.takePending(phone);
@@ -218,7 +228,7 @@ final class Calls {
                 JSONObject call = calls.optJSONObject(i);
                 if (call == null) continue;
                 try { st.addOutbox(call.put("person_id", personId)); } catch (Exception ignored) {}
-                if (rec) Rec.accept(c, call.optString("key"), call.optInt("dur"), name);
+                if (recKey != null && recKey.equals(call.optString("key"))) Rec.accept(c, call.optString("key"), call.optInt("dur"), name);
             }
         }
         cancel(c, phone);

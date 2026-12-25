@@ -39,6 +39,8 @@ public class AskActivity extends Activity {
             SUB = Color.parseColor("#6b6a64"), LINE = Color.parseColor("#e4e2db"), ACCENT = Color.parseColor("#a35a3c"),
             SOFT = Color.parseColor("#f6f5f1");
 
+    private static AskActivity live; // 지금 떠 있는 창
+    private String recKey, callKey; // 녹음을 묻는 통화 · 처음 번호 창이 보여 주는 통화(시각_번호)
     private String phone, contact;
     private EditText name;
     private TextView err;
@@ -76,25 +78,36 @@ public class AskActivity extends Activity {
         getWindow().setDimAmount(0.35f);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         setFinishOnTouchOutside(true);
+        live = this;
         show(getIntent());
     }
+
+    @Override
+    protected void onDestroy() {
+        if (live == this) live = null;
+        super.onDestroy();
+    }
+
+    // 알림에서 답한 통화를 묻는 창이 떠 있으면 닫는다
+    static void close(String key) { if (live != null && key.equals(live.recKey)) live.finish(); }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i.hasExtra("recKey") && phone != null) return; // 처음 번호 창에 이름을 적는 중이면 덮지 않는다(녹음 물음은 알림에 남아 있다)
+        setIntent(i); // 화면을 돌려도 지금 보이는 통화로
         show(i);
     }
 
     private void showRec(Intent i) {
-        String key = i.getStringExtra("recKey"), who = i.getStringExtra("name"), line = i.getStringExtra("line");
+        String key = recKey = i.getStringExtra("recKey"), who = i.getStringExtra("name"), line = i.getStringExtra("line");
         int dur = i.getIntExtra("dur", 0);
         LinearLayout card = card();
         card.addView(text(Rec.who(who) + " 통화, 녹음도 올릴까요?", 19, true, INK));
         if (line != null && !line.isEmpty()) card.addView(text(line, 14, false, SUB), m(dp(4), 0));
         card.addView(text("올리면 글로 바꿔 이 통화에 붙여요. 나만 봐요", 12, false, SUB), m(dp(4), dp(16)));
         buttons(card, "안 올림", v -> {
-            Rec.cancel(this, key);
+            Rec.skip(this, key);
             finish();
         }, "올림", v -> {
             Rec.cancel(this, key);
@@ -107,6 +120,8 @@ public class AskActivity extends Activity {
 
     private void show(Intent i) {
         if (i.hasExtra("recKey")) { showRec(i); return; }
+        recKey = null;
+        callKey = "";
         phone = Calls.norm(i.getStringExtra("phone"));
         if (phone.length() < 7) { finish(); return; }
         // 그새 등록·제외됐으면 닫는다
@@ -116,7 +131,11 @@ public class AskActivity extends Activity {
         String line = "";
         try {
             String s = i.getStringExtra("call");
-            if (s != null && !s.isEmpty()) line = " · " + Calls.callLine(new JSONObject(s));
+            if (s != null && !s.isEmpty()) {
+                JSONObject call = new JSONObject(s);
+                line = " · " + Calls.callLine(call);
+                callKey = call.optString("key");
+            }
         } catch (Exception ignored) {}
 
         areas.clear();
@@ -234,7 +253,7 @@ public class AskActivity extends Activity {
         String n = name.getText().toString().trim();
         if (n.isEmpty()) n = Calls.pretty(phone);
         final String fn = n;
-        final boolean withRec = rec;
+        final String withRec = rec ? callKey : null;
         busy = true;
         err.setText("저장하는 중…");
         Context app = getApplicationContext();

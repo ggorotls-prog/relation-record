@@ -21,8 +21,9 @@ public class AskReceiver extends BroadcastReceiver {
         if (Rec.UP.equals(a) || Rec.SKIP.equals(a)) {
             String key = intent.getStringExtra("key");
             if (key == null || key.isEmpty()) return;
+            AskActivity.close(key); // 같은 통화를 묻는 창이 떠 있으면 닫는다
+            if (Rec.SKIP.equals(a)) { Rec.skip(ctx, key); return; } // 안 올림: 나중에 사람 화면 「녹음 올리기」로 올릴 수 있다
             Rec.cancel(ctx, key);
-            if (Rec.SKIP.equals(a)) return; // 안 올림: 나중에 사람 화면 「녹음 올리기」로 올릴 수 있다
             Rec.accept(ctx, key, (int) intent.getLongExtra("seconds", 0), intent.getStringExtra("name"));
             android.widget.Toast.makeText(ctx.getApplicationContext(), AskActivity.UP_MSG, android.widget.Toast.LENGTH_LONG).show();
             return;
