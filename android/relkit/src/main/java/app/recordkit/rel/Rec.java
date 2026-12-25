@@ -206,23 +206,28 @@ final class Rec {
         String stem = (recordId != null ? recordId : key).replaceAll("[^0-9A-Za-z_-]", "_");
         File dir = dir(c);
         File audio = new File(dir, stem + ".m4a"), meta = new File(dir, stem + ".json");
-        try (InputStream in = c.getContentResolver().openInputStream(Uri.parse(f.optString("uri")));
-             OutputStream out = new FileOutputStream(audio)) {
-            if (in == null) return false;
-            byte[] b = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(b)) > 0) out.write(b, 0, n);
-        } catch (Exception e) {
-            audio.delete();
-            return false;
-        }
+        // 임시 파일에 다 받은 뒤 이름을 바꾼다(2026-12-24). 전에는 기다리는 사본 위에 바로 적어서,
+        // 같은 통화를 다시 올리다 실패하면 기다리던 사본까지 지워지고(표만 남아 말없이 버려짐), 올리는 쪽이 반쯤 적힌 사본·빈 표를 집을 수 있었다
+        String t = "." + System.nanoTime() + ".tmp";
+        File audioTmp = new File(dir, stem + ".m4a" + t), metaTmp = new File(dir, stem + ".json" + t);
         try {
+            try (InputStream in = c.getContentResolver().openInputStream(Uri.parse(f.optString("uri")));
+                 OutputStream out = new FileOutputStream(audioTmp)) {
+                if (in == null) return false;
+                byte[] b = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            }
             JSONObject m = new JSONObject().put("seconds", f.optLong("seconds")).put("made", System.currentTimeMillis());
             if (recordId != null) m.put("id", recordId); else m.put("key", key);
-            Files.write(meta.toPath(), m.toString().getBytes(StandardCharsets.UTF_8));
+            Files.write(metaTmp.toPath(), m.toString().getBytes(StandardCharsets.UTF_8));
+            // 사본 먼저, 표 나중: 표가 있으면 사본은 늘 다 받은 것이다
+            Files.move(audioTmp.toPath(), audio.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.move(metaTmp.toPath(), meta.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception e) {
-            audio.delete();
-            return false;
+            return false; // 기다리던 사본·표는 그대로 둔다
+        } finally {
+            audioTmp.delete(); metaTmp.delete(); // 이름을 바꿨으면 없는 파일이라 아무 일도 없다
         }
         CallJob.recUpload(c);
         return true;
@@ -239,6 +244,14 @@ final class Rec {
     // 다 보냈으면 true(남은 것이 있으면 작업이 나중에 다시 부른다)
     static boolean uploadAll(Context c) {
         synchronized (SEND) {
+            // 표(.json) 없이 남은 사본과 받다 만 임시 파일은 올릴 길이 없으니 치운다(통화 녹음 사본이 앱 안에 계속 남지 않게).
+            // 10분 넘은 것만: 지금 받는 중인 것은 건드리지 않는다
+            File[] all = dir(c).listFiles();
+            if (all != null) for (File x : all) {
+                String n = x.getName();
+                boolean stray = n.endsWith(".tmp") || (n.endsWith(".m4a") && !new File(x.getPath().replaceAll("\\.m4a$", ".json")).exists());
+                if (stray && System.currentTimeMillis() - x.lastModified() > 600_000L) x.delete();
+            }
             File[] metas = dir(c).listFiles((d, n) -> n.endsWith(".json"));
             if (metas == null) return true;
             String token = Store.get(c).token();
