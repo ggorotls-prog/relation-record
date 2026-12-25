@@ -26,17 +26,18 @@ import java.util.Set;
 // 통화가 끝나면: 폰 통화 기록에서 새 통화를 읽어
 //  등록된 사람 → 묻지 않고 서버에 기록 / 제외 번호 → 건너뜀 / 처음 번호(연결된 통화) → 「다시 연락할 사람인가요?」 알림 [기록] [아님].
 // 어떤 전화 앱(익시오 등)으로 통화해도 폰 통화 기록은 같으므로 동작한다.
-// 통화 녹음은 Rec이 따로 찾아 「올릴까요?」를 묻는다(2026-12-17). 올린 것만 받아쓴다.
+// 통화 녹음은 끊자마자 「올릴까요?」를 묻고(2026-12-25), [올림]을 누르면 Rec이 녹음 파일을 찾아 올린다. 올린 것만 받아쓴다.
 final class Calls {
     static final String CH_ASK = "ask", CH_QUIET = "ask-quiet";
-    private static final Object LOCK = new Object();
+    private static final java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock();
 
     private Calls() {}
 
     // 전체 한 바퀴: 번호 목록 받기 → 새 통화 읽기 → 보내기
     static void run(Context c) {
         if (Rel.quiet(c)) return; // 관계 기록 앱이 같이 깔려 있으면 통화 모으기·묻기는 그 앱만(두 번 올라가지 않게)
-        synchronized (LOCK) {
+        LOCK.lock();
+        try {
             Store st = Store.get(c);
             if (st.token().isEmpty()) { loginNotice(c); return; }
             refreshPeople(c);
@@ -47,6 +48,20 @@ final class Calls {
             stopNotice(c);
             Names.sync(c); // 폰 연락처 이름 ↔ 관계 기록 이름 맞추기(통화 묻기가 늦어지지 않게 맨 뒤)
             if (st.token().isEmpty()) loginNotice(c);
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    // 끊자마자 읽고 묻기만(인터넷을 안 쓴다: 폰에 있는 사람 목록으로). 보내기는 이어서 도는 작업이 한다. 다른 작업이 읽는 중이면 그 작업에 맡긴다
+    static void quick(Context c) throws InterruptedException {
+        if (Rel.quiet(c)) return;
+        if (!LOCK.tryLock(3, java.util.concurrent.TimeUnit.SECONDS)) return;
+        try {
+            Store st = Store.get(c);
+            if (!st.token().isEmpty() && st.hasPeople()) scan(c);
+        } finally {
+            LOCK.unlock();
         }
     }
 
@@ -129,8 +144,7 @@ final class Calls {
         JSONObject people = st.people();
         Set<String> excluded = st.excluded();
         long newest = last;
-        String popPhone = null, popName = null;
-        JSONObject popCall = null;
+        Intent pop = null; // 작은 창은 마지막 한 통만. 나머지는 알림으로 남는다
         String[] cols = {CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION};
         try (Cursor cur = c.getContentResolver().query(CallLog.Calls.CONTENT_URI, cols,
                 CallLog.Calls.DATE + " > ?", new String[]{String.valueOf(last)}, CallLog.Calls.DATE + " ASC")) {
@@ -149,7 +163,10 @@ final class Calls {
                 if (who != null) {
                     call.put("person_id", who.getString("id"));
                     st.addOutbox(call);
-                    Rec.later(c, call, who.optString("name"), false); // 등록된 사람: 녹음도 올릴지 묻는다
+                    // 등록된 사람: 녹음도 올릴지 바로 묻는다. 끊은 지 오래된 통화는 알림만
+                    String key = call.getString("key"), name = who.optString("name"), line = callLine(call);
+                    if (!"missed".equals(dir) && Rec.ask(c, key, name, dur, line)
+                            && System.currentTimeMillis() - at - dur * 1000L < Rec.POP_MS) pop = AskActivity.recIntent(c, key, name, dur, line);
                 } else if (excluded.contains(phone)) {
                     // 제외 번호: 아무것도 안 함
                 } else if (!"missed".equals(dir) && dur > 0) {
@@ -157,7 +174,7 @@ final class Calls {
                     String name = contactName(c, phone);
                     st.addPending(phone, name, call);
                     ask(c, phone, name, call, false);
-                    popPhone = phone; popName = name; popCall = call; // 팝업은 마지막 한 통만
+                    pop = AskActivity.intent(c, phone, name, call);
                 }
             }
         } catch (Exception ignored) {
@@ -165,7 +182,7 @@ final class Calls {
         }
         if (newest > last) st.setLastTs(newest);
         // 통화가 끝났을 때 화면 아래 작은 창으로 바로 묻는다(「다른 앱 위에 표시」를 켰을 때만). 알림은 그대로 남는다
-        if (popPhone != null && android.provider.Settings.canDrawOverlays(c)) AskActivity.open(c, popPhone, popName, popCall);
+        if (pop != null && android.provider.Settings.canDrawOverlays(c)) try { c.startActivity(pop); } catch (Exception ignored) {}
     }
 
     // 보낼 통화를 서버로. 다 보냈거나 보낼 게 없으면 true
@@ -201,7 +218,7 @@ final class Calls {
                 JSONObject call = calls.optJSONObject(i);
                 if (call == null) continue;
                 try { st.addOutbox(call.put("person_id", personId)); } catch (Exception ignored) {}
-                if (rec) Rec.later(c, call, name, true);
+                if (rec) Rec.accept(c, call.optString("key"), call.optInt("dur"), name);
             }
         }
         cancel(c, phone);
@@ -222,11 +239,7 @@ final class Calls {
         channels(nm);
         int id = notifId(phone);
         // [기록]·알림 누르기 = 작은 창(이름·영역 고르고 바로 저장)
-        Intent rec = new Intent(c, Rel.cls(c, AskActivity.class))
-                .putExtra("phone", phone).putExtra("name", name == null ? "" : name)
-                .putExtra("call", call == null ? "" : call.toString())
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent pRec = PendingIntent.getActivity(c, id, rec, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pRec = PendingIntent.getActivity(c, id, AskActivity.intent(c, phone, name, call), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Intent no = new Intent(c, Rel.cls(c, AskReceiver.class)).setAction(AskReceiver.NOT_PERSON).putExtra("phone", phone);
         PendingIntent pNo = PendingIntent.getBroadcast(c, id, no, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String who = (name == null || name.isEmpty()) ? pretty(phone) : name + " · " + pretty(phone);

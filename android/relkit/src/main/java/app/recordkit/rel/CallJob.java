@@ -13,7 +13,7 @@ public class CallJob extends JobService {
     // 작업 번호: 관계 기록 앱은 예전 그대로 1·2·3, 라이프 RPG는 업무 기록 작업(1·2)과 안 겹치게 7401~
     private static int id(Context c, int n) { return (Rel.STANDALONE.equals(c.getPackageName()) ? 0 : 7400) + n; }
     private static final int SOON = 1, PERIODIC = 2, RETRY = 3, REC_SCAN = 4, REC_UP = 5;
-    private static final long[] REC_WAIT_MS = {60_000, 180_000, 600_000, 900_000}; // 통화 끝나고 약 1·4·14·29분에 녹음 파일 찾기
+    private static final long[] REC_WAIT_MS = {60_000, 180_000, 600_000, 900_000}; // [올림]을 누르고 약 1·4·14·29분에 녹음 파일 찾기
 
     // 통화 녹음 찾기(Rec): n번째 시도를 그만큼 뒤에
     static void recScan(Context c, int n) {
@@ -92,6 +92,7 @@ public class CallJob extends JobService {
             boolean left = Store.get(c).outbox().length() > 0;
             if (params.getJobId() == id(c, PERIODIC)) {
                 Calls.repost(c);
+                if (Rec.waiting(c)) Rec.scan(c); // 30분 안에 못 찾은 녹음은 여기서 거두고 알린다
                 if (Rec.hasQueue(c)) recUpload(c); // 못 올린 통화 녹음
                 afterPeriodic(c); // 관계 기록 앱: 새 버전이면 알림
             }

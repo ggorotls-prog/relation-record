@@ -23,22 +23,8 @@ public class AskReceiver extends BroadcastReceiver {
             if (key == null || key.isEmpty()) return;
             Rec.cancel(ctx, key);
             if (Rec.SKIP.equals(a)) return; // 안 올림: 나중에 사람 화면 「녹음 올리기」로 올릴 수 있다
-            String uri = intent.getStringExtra("uri");
-            long seconds = intent.getLongExtra("seconds", 0);
-            PendingResult pr = goAsync();
-            Context app = ctx.getApplicationContext();
-            new Thread(() -> {
-                try {
-                    org.json.JSONObject f = new org.json.JSONObject().put("uri", uri).put("seconds", seconds);
-                    boolean ok = Rec.queue(app, key, null, f);
-                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(app,
-                            ok ? "올려요. 몇 분 뒤 관계 기록 그 통화에 글이 붙어요" : "녹음 파일을 못 읽었어요. 사람 화면에서 다시 올려 주세요",
-                            android.widget.Toast.LENGTH_LONG).show());
-                } catch (Exception ignored) {
-                } finally {
-                    pr.finish();
-                }
-            }).start();
+            Rec.accept(ctx, key, (int) intent.getLongExtra("seconds", 0), intent.getStringExtra("name"));
+            android.widget.Toast.makeText(ctx.getApplicationContext(), AskActivity.UP_MSG, android.widget.Toast.LENGTH_LONG).show();
             return;
         }
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a) || Intent.ACTION_BOOT_COMPLETED.equals(a)) {

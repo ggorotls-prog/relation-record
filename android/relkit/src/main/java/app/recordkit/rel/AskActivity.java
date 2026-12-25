@@ -32,6 +32,7 @@ import java.util.List;
 // 2026-11-24 룡: 미리 골라 두지 않는다. 안 고르면 저장이 막힌다. 「가정」은 관계 기록에서 안 쓴다(가족 = 개인).
 // 밖을 눌러 닫으면 알림·앱 첫 화면에 남아 나중에 답할 수 있다.
 // 「🎙 녹음도 올림」(2026-12-17 룡): 켜고 저장하면 이 통화 녹음을 묻지 않고 올려 글로 바꾼다(관계 기록 그 통화에만 붙음).
+// 등록된 사람과 통화를 끊었을 때는 「녹음도 올릴까요?」 [안 올림] [올림]만 묻는다(2026-12-25 룡 「매번 묻되 통화 직후로」, showRec).
 public class AskActivity extends Activity {
     // 화면 값(브랜드 가이드 9절) + 관계 기록 포인트 색
     private static final int BG = Color.parseColor("#ffffff"), INK = Color.parseColor("#1f1f1d"),
@@ -46,12 +47,22 @@ public class AskActivity extends Activity {
     private boolean busy, rec;
     private TextView recBox;
 
-    static void open(Context c, String phone, String name, JSONObject call) {
-        Intent i = new Intent(c, Rel.cls(c, AskActivity.class))
+    static final String UP_MSG = "올려요. 몇 분 뒤 관계 기록 그 통화에 글이 붙어요";
+
+    // 처음 번호: 「다시 연락할 사람인가요?」
+    static Intent intent(Context c, String phone, String name, JSONObject call) {
+        return new Intent(c, Rel.cls(c, AskActivity.class))
                 .putExtra("phone", phone).putExtra("name", name == null ? "" : name)
                 .putExtra("call", call == null ? "" : call.toString())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        try { c.startActivity(i); } catch (Exception ignored) {}
+    }
+
+    // 등록된 사람: 「녹음도 올릴까요?」
+    static Intent recIntent(Context c, String key, String name, int dur, String line) {
+        return new Intent(c, Rel.cls(c, AskActivity.class))
+                .putExtra("recKey", key).putExtra("name", name == null ? "" : name)
+                .putExtra("dur", dur).putExtra("line", line == null ? "" : line)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     }
 
     @Override
@@ -71,10 +82,31 @@ public class AskActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (i.hasExtra("recKey") && phone != null) return; // 처음 번호 창에 이름을 적는 중이면 덮지 않는다(녹음 물음은 알림에 남아 있다)
         show(i);
     }
 
+    private void showRec(Intent i) {
+        String key = i.getStringExtra("recKey"), who = i.getStringExtra("name"), line = i.getStringExtra("line");
+        int dur = i.getIntExtra("dur", 0);
+        LinearLayout card = card();
+        card.addView(text(Rec.who(who) + " 통화, 녹음도 올릴까요?", 19, true, INK));
+        if (line != null && !line.isEmpty()) card.addView(text(line, 14, false, SUB), m(dp(4), 0));
+        card.addView(text("올리면 글로 바꿔 이 통화에 붙여요. 나만 봐요", 12, false, SUB), m(dp(4), dp(16)));
+        buttons(card, "안 올림", v -> {
+            Rec.cancel(this, key);
+            finish();
+        }, "올림", v -> {
+            Rec.cancel(this, key);
+            Rec.accept(getApplicationContext(), key, dur, who);
+            Toast.makeText(getApplicationContext(), UP_MSG, Toast.LENGTH_LONG).show();
+            finish();
+        });
+        setContentView(card);
+    }
+
     private void show(Intent i) {
+        if (i.hasExtra("recKey")) { showRec(i); return; }
         phone = Calls.norm(i.getStringExtra("phone"));
         if (phone.length() < 7) { finish(); return; }
         // 그새 등록·제외됐으면 닫는다
@@ -98,15 +130,7 @@ public class AskActivity extends Activity {
             }
         } catch (Exception ignored) {}
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(20), dp(20), dp(20), dp(20));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(BG);
-        float r = dp(16);
-        g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        card.setBackground(g);
-
+        LinearLayout card = card();
         card.addView(text("다시 연락할 사람인가요?", 19, true, INK));
         card.addView(text("택배·배달·광고·한 번 묻고 끝난 곳은 [아님]", 12, false, SUB), m(dp(2), 0));
         TextView sub = text(Calls.pretty(phone) + line, 14, false, SUB);
@@ -146,24 +170,40 @@ public class AskActivity extends Activity {
         err = text("", 13, false, Color.parseColor("#b3261e"));
         card.addView(err, m(dp(4), dp(10)));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView no = button("아님", false);
-        no.setOnClickListener(v -> {
+        buttons(card, "아님", v -> {
             if (busy) return;
             Calls.notPerson(getApplicationContext(), phone);
             Toast.makeText(this, "이번 통화는 기록 안 해요. 다시 통화하면 또 물어요", Toast.LENGTH_SHORT).show();
             finish();
-        });
-        TextView yes = button("저장", true);
-        yes.setOnClickListener(v -> save());
+        }, "저장", v -> save());
+        setContentView(card);
+    }
+
+    // 화면 아래에 붙는 흰 판
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(BG);
+        float r = dp(16);
+        g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        card.setBackground(g);
+        return card;
+    }
+
+    // 맨 아래 단추 둘(왼쪽 작게, 오른쪽 크게)
+    private void buttons(LinearLayout card, String left, View.OnClickListener onLeft, String right, View.OnClickListener onRight) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView no = button(left, false), yes = button(right, true);
+        no.setOnClickListener(onLeft);
+        yes.setOnClickListener(onRight);
         LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, dp(50), 1);
         l1.setMargins(0, 0, dp(8), 0);
         row.addView(no, l1);
         row.addView(yes, new LinearLayout.LayoutParams(0, dp(50), 2));
         card.addView(row);
-
-        setContentView(card);
     }
 
     private void drawRec() {

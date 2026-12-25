@@ -394,7 +394,7 @@ window.showGuide = function () {
     item(p.callLog && p.phoneState, '통화 기록 · 전화', '통화가 끝났을 때 누구와 몇 분 통화했는지 읽어요. 녹음·내용은 안 읽어요.', perm) +
     item(p.contacts, '연락처', '등록한 사람의 이름을 폰 연락처와 서로 맞춰요. 등록 안 한 연락처는 폰 밖으로 안 보내요.', perm) +
     item(p.notif, '알림', '처음 보는 번호와 통화하면 「다시 연락할 사람인가요?」로 물어요.', perm) +
-    item(p.audio !== false, '음악 및 오디오 (통화 녹음)', '통화가 끝나면 그 통화 녹음 파일을 찾아 「올릴까요?」를 물어요. 「올림」을 누른 것만 올려요.', perm) +
+    item(p.audio !== false, '음악 및 오디오 (통화 녹음)', '전화를 끊으면 바로 「녹음도 올릴까요?」를 물어요. 「올림」을 누른 것만 녹음 파일을 찾아 올려요.', perm) +
     item(p.overlay !== false, '다른 앱 위에 표시', '통화가 끝나면 작은 창으로 바로 물어요.', '<button class="btn small" onclick="N.openOverlay()">켜기</button>') +
     item(p.battery, '배터리 「제한 없음」', '앱이 잠들어 통화를 놓치지 않게 해요.', '<button class="btn small" onclick="N.openBattery()">켜기</button>') +
     `<div class="muted" style="margin:10px 4px">켜기를 눌러도 안 켜지면: 앱 정보 → ⋮ → 「제한된 설정 허용」 → 권한</div>

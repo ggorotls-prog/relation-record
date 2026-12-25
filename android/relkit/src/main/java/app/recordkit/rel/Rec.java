@@ -30,10 +30,11 @@ import java.util.Iterator;
 import java.util.Locale;
 
 // 통화 녹음 → 관계 기록(2026-12-17 룡 「올린다·안 올린다만 결정하고 나머지는 다 알아서」, 「업무 기록엔 있을 필요가 없지」).
-// 통화가 끝나면 그 통화의 녹음 파일(익시오·삼성 전화가 만든 것)을 시각으로 찾는다.
-//  등록된 사람 → 「○○님 통화, 녹음도 올릴까요?」 [올림] [안 올림]
+// 매번 묻되 통화를 끊자마자 묻는다(2026-12-25 룡 「매번 묻되 시간을 통화 직후로」: 늦게 물으면 무슨 통화였는지 잊는다).
+//  등록된 사람 → 바로 작은 창 + 알림 「○○님 통화, 녹음도 올릴까요?」 [올림] [안 올림]
 //  처음 번호를 저장하며 「녹음도 올림」을 켰음 → 묻지 않고 올림
 //  제외 번호 · [아님] → 찾지 않음
+// 녹음 파일(익시오·삼성 전화가 만든 것)은 [올림]을 누른 뒤에 통화 시각으로 찾는다. 전에는 파일을 찾은 뒤에 물어서 1~29분 늦었다.
 // 올리면 업무 기록 서버가 ElevenLabs에 받아쓰기를 맡기고, 받아쓴 글은 그 통화 줄(rel_records.transcript)에만 들어간다.
 // 지난 통화는 사람 화면 통화 줄의 「녹음 올리기」로 올린다([안 올림]을 눌렀던 것도).
 // 기록(로그)에 이름·번호를 남기지 않는다.
@@ -45,6 +46,7 @@ final class Rec {
     private static final long FIND_FOR_MS = 30 * 60_000L;  // 통화 끝나고 30분 안에 녹음 파일이 안 생기면 그만 찾는다
     private static final long GIVE_UP_MS = 3 * 24 * 3600_000L; // 3일 동안 못 올리면 버린다(폰 원본은 그대로)
     private static final int MIN_S = 10; // 10초 안 되는 통화는 안 묻는다
+    static final long POP_MS = 3 * 60_000L; // 끊은 지 3분 안에만 작은 창. 늦게 알게 된 통화는 알림만(하던 일을 막지 않게)
 
     private Rec() {}
 
@@ -57,36 +59,41 @@ final class Rec {
         return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
     }
 
-    // ---- 1. 통화가 끝남: 찾을 통화로 적어 둔다 ----
-    static void later(Context c, JSONObject call, String name, boolean auto) {
-        if (call == null || "missed".equals(call.optString("dir")) || call.optInt("dur") < MIN_S) return;
-        long ms = call.optLong("ms");
-        String key = call.optString("key");
-        if (ms <= 0 || key.isEmpty()) return;
+    // ---- 2. 올리기로 함([올림] · 처음 번호 창 「녹음도 올림」): 찾을 통화로 적어 둔다. key = 통화 시각_번호 ----
+    static void accept(Context c, String key, int dur, String name) {
+        long ms = startOf(key);
+        if (ms <= 0 || dur < MIN_S) return;
         synchronized (LOCK) {
             SharedPreferences p = prefs(c);
             JSONObject wait = json(p.getString("wait", "{}"));
             try {
-                wait.put(key, new JSONObject().put("ms", ms).put("dur", call.optInt("dur"))
-                        .put("name", name == null ? "" : name).put("auto", auto));
+                wait.put(key, new JSONObject().put("ms", ms).put("dur", dur)
+                        .put("name", name == null ? "" : name).put("auto", true));
             } catch (Exception ignored) {}
             p.edit().putString("wait", wait.toString()).commit();
         }
         CallJob.recScan(c, 0);
     }
 
-    // ---- 2. 녹음 파일 찾기 → 묻거나 올리기. 아직 찾는 중인 통화가 있으면 true ----
-    static boolean scan(Context c) {
+    private static long startOf(String key) {
+        try { return Long.parseLong(key.substring(0, key.indexOf('_'))); } catch (Exception e) { return 0; }
+    }
+
+    static boolean waiting(Context c) { return json(prefs(c).getString("wait", "{}")).length() > 0; }
+
+    // ---- 3. 녹음 파일 찾기 → 올리기. 아직 찾는 중인 통화가 있으면 true ----
+    private static final Object SCAN = new Object();
+
+    static boolean scan(Context c) { synchronized (SCAN) { return scanNow(c); } }
+
+    private static boolean scanNow(Context c) {
         JSONObject wait;
         synchronized (LOCK) { wait = json(prefs(c).getString("wait", "{}")); }
         if (wait.length() == 0) return false;
         long now = System.currentTimeMillis();
-        if (!audioOk(c)) { // 권한이 없으면 화면 「켜야 할 것」에서 켠다. 지난 통화는 묻지 않게 30분 지난 것은 버린다
-            for (Iterator<String> it = wait.keys(); it.hasNext(); ) {
-                String key = it.next();
-                JSONObject w = wait.optJSONObject(key);
-                if (w == null || now - w.optLong("ms") - w.optInt("dur") * 1000L > FIND_FOR_MS) drop(c, key);
-            }
+        if (!audioOk(c)) { // 올리기로 했는데 권한이 없으면 말없이 버리지 않고 알린다
+            for (Iterator<String> it = wait.keys(); it.hasNext(); ) drop(c, it.next());
+            note(c, 199_998, "통화 녹음을 올리지 못했어요", NO_PERM);
             return false;
         }
         boolean more = false;
@@ -94,15 +101,17 @@ final class Rec {
             String key = it.next();
             JSONObject w = wait.optJSONObject(key);
             if (w == null) { drop(c, key); continue; }
+            if (!w.optBoolean("auto")) { drop(c, key); ask(c, key, w.optString("name"), w.optInt("dur"), ""); continue; } // 옛 버전이 묻기 전에 적어 둔 것: 묻고 나서만 올린다
             long end = w.optLong("ms") + w.optInt("dur") * 1000L;
             JSONObject f = find(c, w.optLong("ms"), w.optInt("dur"));
             if (f == null || !f.optBoolean("ready")) {
-                if (now - end > FIND_FOR_MS) drop(c, key); else more = true;
+                if (now - end <= FIND_FOR_MS) { more = true; continue; }
+                drop(c, key);
+                note(c, 199_997, "녹음 파일을 못 찾았어요", clock(w.optLong("ms")) + " 통화의 녹음이 폰에 없어요. 통화 녹음이 켜져 있는지 봐 주세요.");
                 continue;
             }
             drop(c, key);
-            if (w.optBoolean("auto")) queue(c, key, null, f);
-            else ask(c, key, w.optString("name"), w.optInt("dur"), f);
+            if (!queue(c, key, null, f)) note(c, 199_997, "통화 녹음을 올리지 못했어요", clock(w.optLong("ms")) + " 통화예요. 사람 화면 그 통화에서 「녹음 올리기」를 눌러 주세요.");
         }
         return more;
     }
@@ -160,19 +169,30 @@ final class Rec {
         return best;
     }
 
-    // ---- 3. 묻기: 「○○님 통화, 녹음도 올릴까요?」 ----
-    private static void ask(Context c, String key, String name, int dur, JSONObject f) {
+    // ---- 1. 묻기: 「○○님 통화, 녹음도 올릴까요?」 통화가 끝난 것을 알자마자. 물었으면 true(작은 창은 Calls가 띄운다) ----
+    static boolean ask(Context c, String key, String name, int dur, String line) {
+        if (dur < MIN_S || startOf(key) <= 0) return false;
+        SharedPreferences sp = prefs(c);
+        if (!audioOk(c)) { // 권한이 꺼지면 묻지도 못한다: 한 번만 알린다(다시 켰다 꺼지면 또 한 번)
+            if (!sp.getBoolean("permTold", false)) {
+                note(c, 199_998, "통화 녹음을 물어보지 못해요", NO_PERM);
+                sp.edit().putBoolean("permTold", true).apply();
+            }
+            return false;
+        }
+        if (sp.getBoolean("permTold", false)) sp.edit().remove("permTold").apply();
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm == null) return;
+        if (nm == null) return false;
         nm.createNotificationChannel(new NotificationChannel(CH, "통화 녹음 올릴까요?", NotificationManager.IMPORTANCE_HIGH));
         int id = notifId(key);
         Intent up = new Intent(c, Rel.cls(c, AskReceiver.class)).setAction(UP)
-                .putExtra("key", key).putExtra("uri", f.optString("uri")).putExtra("seconds", f.optLong("seconds"));
+                .putExtra("key", key).putExtra("seconds", (long) dur).putExtra("name", name == null ? "" : name);
         Intent no = new Intent(c, Rel.cls(c, AskReceiver.class)).setAction(SKIP).putExtra("key", key);
         PendingIntent pUp = PendingIntent.getBroadcast(c, id, up, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent pNo = PendingIntent.getBroadcast(c, id + 1, no, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        String who = name == null || name.isEmpty() ? "방금" : name + "님";
-        String len = (dur >= 60 ? (dur / 60) + "분 " : "") + (dur % 60) + "초";
+        PendingIntent pOpen = PendingIntent.getActivity(c, id, AskActivity.recIntent(c, key, name, dur, line), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        // 나중에 답해도 어느 통화인지 알게 시각을 앞에 쓴다
+        String text = clock(startOf(key)) + (line == null || line.isEmpty() ? "" : " · " + line);
         // 잠금 화면에는 누구와 통화했는지 안 보이게
         Notification pub = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.rel_ic_notify)
@@ -182,8 +202,9 @@ final class Rec {
         Notification n = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.rel_ic_notify)
                 .setColor(0xFFA35A3C)
-                .setContentTitle(who + " 통화, 녹음도 올릴까요?")
-                .setContentText(len + " · 올리면 글로 바꿔 관계 기록 그 통화에 붙여요")
+                .setContentTitle(who(name) + " 통화, 녹음도 올릴까요?")
+                .setContentText(text)
+                .setContentIntent(pOpen)
                 .addAction(new Notification.Action.Builder(null, "올림", pUp).build())
                 .addAction(new Notification.Action.Builder(null, "안 올림", pNo).build())
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -192,7 +213,12 @@ final class Rec {
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .build();
         try { nm.notify(id, n); } catch (SecurityException ignored) {}
+        return true;
     }
+
+    static String who(String name) { return name == null || name.isEmpty() ? "방금" : name + "님"; }
+
+    static String clock(long ms) { return new java.text.SimpleDateFormat("a h:mm", Locale.KOREA).format(new java.util.Date(ms)); }
 
     static void cancel(Context c, String key) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -274,18 +300,26 @@ final class Rec {
         }
     }
 
+    private static final String NO_PERM = "「음악 및 오디오」 권한이 꺼져 있어요. 관계 기록 「켜야 할 것」에서 켜 주세요.";
+
     private static void gaveUp(Context c) {
+        note(c, 199_999, "통화 녹음을 올리지 못했어요", "3일 동안 안 됐어요. 사람 화면 그 통화에서 「녹음 올리기」를 다시 눌러 주세요.");
+    }
+
+    // 말없이 버리지 않는다(2026-12-23). 잠금 화면에도 보일 수 있으니 이름은 쓰지 않는다
+    private static void note(Context c, int id, String title, String text) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         nm.createNotificationChannel(new NotificationChannel(CH, "통화 녹음 올릴까요?", NotificationManager.IMPORTANCE_HIGH));
         Notification n = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.rel_ic_notify)
                 .setColor(0xFFA35A3C)
-                .setContentTitle("통화 녹음을 올리지 못했어요")
-                .setContentText("3일 동안 안 됐어요. 사람 화면 그 통화에서 「녹음 올리기」를 다시 눌러 주세요.")
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
                 .build();
-        try { nm.notify(199_999, n); } catch (SecurityException ignored) {}
+        try { nm.notify(id, n); } catch (SecurityException ignored) {}
     }
 
     private static boolean send(Context c, String token, JSONObject m, File audio) throws Exception {
