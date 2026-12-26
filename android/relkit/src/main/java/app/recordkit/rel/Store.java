@@ -115,14 +115,6 @@ final class Store {
         p.edit().putStringSet("excluded", s).apply();
     }
 
-    synchronized int excludeAll(Set<String> phones) {
-        Set<String> s = excluded();
-        int before = s.size();
-        s.addAll(phones);
-        p.edit().putStringSet("excluded", s).apply();
-        return s.size() - before;
-    }
-
     synchronized void unexclude(String phone) {
         Set<String> s = excluded();
         s.remove(phone);
