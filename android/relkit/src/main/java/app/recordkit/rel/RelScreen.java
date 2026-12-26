@@ -21,19 +21,16 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 // 화면은 앱 안의 index.html(assets). 서버는 Native.rpc로만 부른다(rel_ 함수).
 // 뒤로 가기: 화면의 appBack()이 열린 창·직전 화면을 닫으면 true, 첫 화면이면 false → 앱 닫힘(새 앱 규칙, 2026-11-11).
 // 원본 한 벌(2026-11-16): 관계 기록 앱 MainActivity와 라이프 RPG 관계 기록 창이 이 화면을 같이 쓴다. 화면 글(html)도 이 모듈 안 assets/rel/index.html 한 벌.
 // 앱마다 다른 것은 이어받기 클래스에서: 새 버전 확인(checkUpdate), 화면이 다 열린 뒤 할 일(onPageReady, RPG 자동 로그인).
 public class RelScreen extends Activity {
-    static final String ACTION_REGISTER = "app.relrecord.REGISTER";
     public static volatile boolean visible;
 
     protected WebView web;
     private boolean loaded;
-    private String openPhone, openName;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -55,7 +52,6 @@ public class RelScreen extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView v, String url) {
                 loaded = true;
-                openFromIntent();
                 flushGoogle();
                 onPageReady();
             }
@@ -99,17 +95,12 @@ public class RelScreen extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         take(i);
-        if (loaded) openFromIntent();
     }
 
-    // 알림의 [기록]으로 열렸으면 그 번호의 등록 화면을 연다
+    // 구글 로그인을 마치고 돌아온 것이면 이어서 들어간다
     private void take(Intent i) {
         String code = GoogleAuth.code(this, i);
-        if (code != null) { googleBack(code); return; }
-        if (i != null && ACTION_REGISTER.equals(i.getAction())) {
-            openPhone = i.getStringExtra("phone");
-            openName = i.getStringExtra("name");
-        }
+        if (code != null) googleBack(code);
     }
 
     // ── 구글 로그인(2026-12-24, GoogleAuth) ── 결과는 화면의 onGoogle(답)으로. 화면이 아직 안 열렸으면 열린 뒤에
@@ -137,13 +128,6 @@ public class RelScreen extends Activity {
         if (googleMsg == null) return;
         js("window.onGoogle && onGoogle(" + googleMsg + ")");
         googleMsg = null;
-    }
-
-    private void openFromIntent() {
-        if (openPhone == null) return;
-        js("window.openRegister && openRegister(" + JSONObject.quote(openPhone) + "," + JSONObject.quote(openName == null ? "" : openName) + ")");
-        openPhone = null;
-        openName = null;
     }
 
     @Override
@@ -225,18 +209,7 @@ public class RelScreen extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code == 2) importContacts();
         js("window.onNative && onNative('perms')");
-    }
-
-    private void importContacts() {
-        Context app = getApplicationContext();
-        new Thread(() -> {
-            Set<String> phones = Calls.contactPhones(app);
-            int n = Store.get(app).excludeAll(phones);
-            boolean ok = app.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
-            js("window.onNative && onNative('contacts'," + (ok ? phones.size() : -1) + "," + n + ")");
-        }).start();
     }
 
     private void js(String code) {
@@ -389,14 +362,6 @@ public class RelScreen extends Activity {
             });
         }
 
-        // 폰 연락처의 번호를 모두 제외 목록에(폰 안에서만, 서버에 안 올림)
-        @JavascriptInterface public void importContacts() {
-            runOnUiThread(() -> {
-                if (granted(Manifest.permission.READ_CONTACTS)) RelScreen.this.importContacts();
-                else requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2);
-            });
-        }
-
         @JavascriptInterface public void openBattery() {
             open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
         }
@@ -409,54 +374,6 @@ public class RelScreen extends Activity {
         @JavascriptInterface public void syncNow() {
             new Thread(() -> { Calls.run(getApplicationContext()); js("window.onNative && onNative('synced')"); }).start();
         }
-
-        // 복사해 둔 글(녹음 글 붙이기용). 화면이 앞에 있을 때만 읽힌다
-        @JavascriptInterface public String clip() {
-            try {
-                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                android.content.ClipData d = cm == null ? null : cm.getPrimaryClip();
-                if (d == null || d.getItemCount() == 0) return "";
-                CharSequence t = d.getItemAt(0).coerceToText(RelScreen.this);
-                return t == null ? "" : t.toString();
-            } catch (Exception e) { return ""; }
-        }
-
-        // 복사한 때(ms). 없으면 0. 방금 복사한 글인지 보려고
-        @JavascriptInterface public double clipTime() {
-            try {
-                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                android.content.ClipDescription d = cm == null ? null : cm.getPrimaryClipDescription();
-                return d == null ? 0 : d.getTimestamp();
-            } catch (Exception e) { return 0; }
-        }
-
-        // 익시오 열기(녹음 글 복사하러): 폰에 깔린 앱 중 이름에 「익시오」/ixi가 있는 것을 찾아 연다. 못 찾으면 false
-        @JavascriptInterface public boolean openIxio() {
-            Intent i = ixio();
-            if (i == null) return false;
-            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (Exception e) { return false; }
-        }
-
-        // 익시오가 깔려 있나(없는 폰에서는 녹음 글 붙이기 창에 「익시오 앱이 있어야 해요」로 알린다)
-        @JavascriptInterface public boolean hasIxio() { return ixio() != null; }
-
-        private Intent ixio() {
-            try {
-                android.content.pm.PackageManager pm = getPackageManager();
-                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-                for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
-                    String label = String.valueOf(ri.loadLabel(pm)).toLowerCase();
-                    String pkg = ri.activityInfo.packageName.toLowerCase();
-                    if (label.contains("익시오") || label.contains("ixi") || pkg.contains("ixi")) {
-                        Intent i = pm.getLaunchIntentForPackage(ri.activityInfo.packageName);
-                        if (i != null) return i;
-                    }
-                }
-            } catch (Exception ignored) {}
-            return null;
-        }
-
-        @JavascriptInterface public void close() { runOnUiThread(RelScreen.this::finish); }
 
         // 폰 연락처에서 한 사람 고르기(폰 기본 고르기 화면)
         @JavascriptInterface public void pickContact() {

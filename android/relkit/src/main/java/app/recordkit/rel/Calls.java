@@ -403,17 +403,4 @@ final class Calls {
         return "";
     }
 
-    // 폰 연락처의 모든 번호(제외 목록에 넣을 때)
-    static Set<String> contactPhones(Context c) {
-        Set<String> out = new HashSet<>();
-        if (c.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return out;
-        try (Cursor cur = c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) {
-            while (cur != null && cur.moveToNext()) {
-                String p = norm(cur.getString(0));
-                if (p.length() >= 7) out.add(p);
-            }
-        } catch (Exception ignored) {}
-        return out;
-    }
 }

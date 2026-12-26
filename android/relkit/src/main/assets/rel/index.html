@@ -43,7 +43,6 @@ textarea{resize:none;min-height:72px}
 .chip.btnchip.sel{background:var(--accent);color:#fff;border-color:var(--accent)}
 .muted{color:var(--sub);font-size:13px}
 .empty{padding:20px 16px;color:var(--sub);font-size:14px}
-.fab{position:fixed;right:20px;bottom:24px;background:var(--accent);color:#fff;border-radius:999px;padding:14px 20px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.18)}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:14px;font-weight:600;margin:0 0 6px 2px}
 .err{color:#b3261e;font-size:14px;min-height:20px;margin:8px 2px}
@@ -53,7 +52,6 @@ textarea{resize:none;min-height:72px}
 .rec .h .when{font-size:13px;color:var(--sub)}
 .rec .body{margin-top:4px;white-space:pre-wrap;word-break:break-word}
 .rec .paste{margin-top:8px;font-size:13px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink)}
-.rec .paste.has{color:var(--sub)}
 .rec .act{margin-left:auto;color:var(--sub);font-size:13px;background:none;padding:2px 4px}
 .dir{font-weight:600;font-size:14px}
 .dir.missed{color:#b3261e}
@@ -164,7 +162,7 @@ const jq = (s) => esc(JSON.stringify(String(s == null ? '' : s))); // onclick �
 const N = window.Native || {  // 브라우저에서 화면만 볼 때
   token: () => localStorage.t || '', setToken: (t) => { localStorage.t = t; }, version: () => 'web', rpc: () => {}, pending: () => '[]',
   answered() {}, notPerson() {}, excluded: () => '[]', exclude() {}, unexclude() {}, norm: (p) => String(p).replace(/\D/g, ''),
-  perms: () => '{"callLog":true,"phoneState":true,"notif":true,"battery":true,"contacts":true}', askPerms() {}, importContacts() {}, openBattery() {}, openAppSettings() {}, syncNow() {}, close() {},
+  perms: () => '{"callLog":true,"phoneState":true,"notif":true,"battery":true,"contacts":true}', askPerms() {}, openBattery() {}, openAppSettings() {}, syncNow() {},
 };
 
 // ---- 서버 ----
@@ -590,47 +588,6 @@ $('#m-save').onclick = async () => {
   catch (e) { toast(e.message); }
   $('#m-save').disabled = false;
 };
-// 통화에 녹음 글 붙이기: 익시오 녹음 글(스크립트)을 복사(2026-11-14 룡) → 여기서 붙여넣기 → 저장하면 이 통화에만 붙는다(2026-12-17 룡: 업무 기록 노트로는 안 감)
-window.openPaste = function (id) {
-  const r = D.records.find((x) => x.id === id); if (!r) return;
-  const ix = N.hasIxio ? N.hasIxio() : true; // 익시오가 없는 폰: 한 줄로 알리고 「익시오 열기」는 숨긴다
-  sheet(`<h3>녹음 글 붙이기</h3><div class="muted" style="margin:0 4px 10px">${when(r.at)} 통화 · ${ix ? '익시오에서 이 통화의 녹음 글(스크립트)을 복사하고 돌아오면 저절로 들어가요.' : '이 기능은 익시오 앱이 있어야 해요.'} 저장하면 이 통화에 붙어요. 나만 봐요.</div>
-    <textarea id="t-body" style="min-height:140px;max-height:38vh;width:100%" placeholder="여기에 통화 글"></textarea>
-    <div class="err" id="t-err"></div>
-    <div style="display:flex;gap:8px;margin-top:10px">
-      ${ix ? '<button class="btn ghost" style="flex:1" onclick="goIxio()">익시오 열기</button>' : ''}
-      <button class="btn ghost" style="flex:1" onclick="pasteClip()">📋 붙여넣기</button>
-      <button class="btn" style="flex:1.4" id="t-save" onclick="saveTranscript('${id}')">저장</button></div>`);
-  // 단계 줄이기(2026-11-14 룡): 방금(2분 안) 복사한 글이 있으면 바로 넣고, 없으면 익시오를 바로 연다 → 복사하고 돌아오면 저절로 붙음
-  const ct = N.clipTime ? N.clipTime() : 0;
-  if (ct && Date.now() - ct < 120000) pasteClip(true);
-  else if (ix) goIxio();
-};
-let pasteAfter = 0; // 이 시각 뒤에 복사한 글이면 돌아왔을 때 저절로 넣는다
-window.goIxio = function () {
-  pasteAfter = Date.now();
-  if (!(N.openIxio && N.openIxio())) { pasteAfter = 0; $('#t-err').textContent = '익시오를 못 찾았어요. 녹음 글을 복사해 와서 「붙여넣기」를 눌러요.'; }
-};
-// 익시오에서 돌아왔을 때: 그 뒤에 복사한 글이면 저절로 넣는다(화면이 앞에 와야 복사한 글이 읽혀서 조금 기다림)
-function pasteOnReturn() {
-  if (!pasteAfter || !$('#t-body') || !$('#sheet').classList.contains('on')) return;
-  setTimeout(() => {
-    const ct = N.clipTime ? N.clipTime() : 0;
-    if (ct >= pasteAfter) { pasteClip(true); if ($('#t-body').value) { pasteAfter = 0; toast('복사한 글을 넣었어요. 저장을 눌러요'); } }
-  }, 600);
-}
-window.pasteClip = function (quiet) {
-  let t = ''; try { t = N.clip ? N.clip() : ''; } catch (e) {}
-  if (t && t.trim().length >= 5) { $('#t-body').value = t; $('#t-err').textContent = ''; }
-  else if (!quiet) $('#t-err').textContent = '복사해 둔 글이 없어요. 칸을 길게 눌러 붙여넣어도 돼요.';
-};
-window.saveTranscript = async function (id) {
-  const body = $('#t-body').value.trim();
-  if (body.length < 5) { $('#t-err').textContent = '붙일 글이 비어 있어요.'; return; }
-  $('#t-save').disabled = true; $('#t-err').textContent = '저장하는 중…';
-  try { await rpc('rel_add_transcript', { p_record: id, p_body: body }); closeSheet(); toast('글을 넣었어요'); await load(); }
-  catch (e) { $('#t-err').textContent = e.message; $('#t-save').disabled = false; }
-};
 // 내 기록: 영역 바꾸기·지우기
 window.recMenu = function (id) {
   const r = D.records.find((x) => x.id === id); if (!r) return;
@@ -769,7 +726,7 @@ window.mergeWith = async function (id) {
   } catch (e) { $('#f-err').textContent = e.message; }
 };
 
-// 알림 [기록]에서 열림
+// 첫 화면 「다시 연락할 사람인가요?」의 [기록]
 window.openRegister = function (phone, name) {
   if (!N.token()) { show('login'); return; }
   const ps = D.people.filter((x) => x.phones.includes(phone)), p = ps[0];
@@ -874,15 +831,8 @@ window.onNative = function (what, a, b) { // synced의 a = 폰이 서버에 보�
     }
     return;
   }
-  if (what === 'contacts') {
-    if (a < 0) toast('연락처 권한이 없어 넣지 못했어요');
-    else toast(`연락처 번호 ${b}개를 제외에 넣었어요`);
-    if (stack[stack.length - 1] === 'settings') renderSettings(); else renderHome();
-    return;
-  }
   if (!N.token()) { if (stack[0] !== 'login') show('login'); return; }
   if ((what === 'perms' || what === 'resume') && $('#guide') && $('#sheet').classList.contains('on')) showGuide(); // 켜고 돌아오면 ✓로
-  if (what === 'resume') pasteOnReturn();
   if (what === 'synced' && a === false && Date.now() - loadAt < 60000) render(); // 방금 받았고(받는 중이고) 보낸 것도 없으면 같은 목록을 또 받지 않는다(2026-12-26)
   else if (what === 'synced' || what === 'resume') load();
   else render();
