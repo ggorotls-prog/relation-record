@@ -116,8 +116,7 @@ final class Calls {
         boolean noSend = now - oldest > 24L * 3600 * 1000 && now - st.lastSent() > 24L * 3600 * 1000;
         if (!noRead && !noSend) { if (st.stopNoticeAt() > 0) { nm.cancel(STOP_NOTICE_ID); st.setStopNoticeAt(0); } return; }
         if (now - st.stopNoticeAt() < 24L * 3600 * 1000) return;
-        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-        if (open == null) return;
+        Intent open = new Intent(c, Rel.cls(c, RelScreen.class));   // 권한을 켜는 곳 = 관계 기록 화면. 앱의 첫 화면을 열면 마이 라이프에서는 다른 화면이 나왔다(2026-12-26)
         channels(nm);
         Notification n = new Notification.Builder(c, CH_ASK)
                 .setSmallIcon(R.drawable.rel_ic_notify)
