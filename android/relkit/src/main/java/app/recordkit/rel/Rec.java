@@ -215,7 +215,7 @@ final class Rec {
         Intent no = new Intent(c, Rel.cls(c, AskReceiver.class)).setAction(SKIP).putExtra("key", key);
         PendingIntent pUp = PendingIntent.getBroadcast(c, id, up, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent pNo = PendingIntent.getBroadcast(c, id + 1, no, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent pOpen = PendingIntent.getActivity(c, id, AskActivity.recIntent(c, key, name, dur, line), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pOpen = PendingIntent.getActivity(c, id, AskActivity.recIntent(c, key, name, dur, line).putExtra("tap", true), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // 나중에 답해도 어느 통화인지 알게 시각을 앞에 쓴다
         String text = clock(startOf(key)) + (line == null || line.isEmpty() ? "" : " · " + line);
         // 잠금 화면에는 누구와 통화했는지 안 보이게

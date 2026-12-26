@@ -109,12 +109,15 @@ public class AskActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (i.hasExtra("recKey") && phone != null) return; // 처음 번호 창에 이름을 적는 중이면 덮지 않는다(녹음 물음은 알림에 남아 있다)
+        // 처음 번호 창에 이름을 적는 중이면, 저절로 뜬 녹음 물음은 덮지 않는다(알림에 남아 있다). 그 알림을 직접 누른 것(tap)은 연다(2026-12-26)
+        if (i.hasExtra("recKey") && phone != null && !i.getBooleanExtra("tap", false)) return;
         setIntent(i); // 화면을 돌려도 지금 보이는 통화로
         show(i);
     }
 
     private void showRec(Intent i) {
+        phone = null; // 이제 처음 번호 창이 아니다
+        busy = false;
         String key = recKey = i.getStringExtra("recKey"), who = i.getStringExtra("name"), line = i.getStringExtra("line");
         int dur = i.getIntExtra("dur", 0);
         LinearLayout card = card();
@@ -138,6 +141,7 @@ public class AskActivity extends Activity {
         if (i.hasExtra("recKey")) { showRec(i); return; }
         recKey = null;
         callKey = "";
+        busy = false;
         phone = Calls.norm(i.getStringExtra("phone"));
         if (phone.length() < 7) { finish(); return; }
         // 그새 등록·제외됐으면 닫는다
@@ -268,7 +272,8 @@ public class AskActivity extends Activity {
         if (picked.isEmpty()) { err.setText("영역을 하나 이상 골라 주세요."); return; }
         String n = name.getText().toString().trim();
         if (n.isEmpty()) n = Calls.pretty(phone);
-        final String fn = n;
+        final String fn = n, num = phone; // 저장하는 사이 다른 번호의 창으로 바뀔 수 있어, 번호·영역을 지금 것으로 잡아 둔다(2026-12-26)
+        final JSONArray ar = new JSONArray(picked);
         final String withRec = rec ? callKey : null;
         busy = true;
         err.setText("저장하는 중…");
@@ -280,18 +285,18 @@ public class AskActivity extends Activity {
                         .put("p_token", Store.get(app).token())
                         .put("p_id", JSONObject.NULL)
                         .put("p_name", fn)
-                        .put("p_areas", new JSONArray(picked))
-                        .put("p_phones", new JSONArray().put(phone));
+                        .put("p_areas", ar)
+                        .put("p_phones", new JSONArray().put(num));
                 Net.Result r = Net.rpc("rel_save_person", body.toString());
                 JSONObject o = r.status == 200 ? new JSONObject(r.body) : null;
                 if (o != null && o.has("id")) {
-                    Calls.answered(app, phone, o.getString("id"), fn, withRec);
+                    Calls.answered(app, num, o.getString("id"), fn, withRec);
                     Store.get(app).addNamePush(o.getString("id")); // 연락처 이름도 이 이름으로(없으면 새로 만든다)
                     Calls.send(app);
                     CallJob.soon(app); // 조금 뒤 이름 맞추기까지 한 바퀴
                     runOnUiThread(() -> {
                         Toast.makeText(app, fn + " 저장했어요", Toast.LENGTH_SHORT).show();
-                        finish();
+                        if (num.equals(phone)) finish();
                     });
                     return;
                 }
@@ -300,7 +305,7 @@ public class AskActivity extends Activity {
                 why = "인터넷이 안 돼요. 알림에 남겨 둘게요.";
             }
             final String w = why;
-            runOnUiThread(() -> { busy = false; err.setText(w); });
+            runOnUiThread(() -> { if (num.equals(phone)) { busy = false; err.setText(w); } });
         }).start();
     }
 

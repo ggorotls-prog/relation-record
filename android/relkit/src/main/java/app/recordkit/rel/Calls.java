@@ -308,8 +308,8 @@ final class Calls {
         long now = System.currentTimeMillis();
         if (now - st.loginNoticeAt() < 24L * 3600 * 1000) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-        if (nm == null || open == null) return;
+        Intent open = new Intent(c, Rel.cls(c, RelScreen.class)); // 관계 기록 화면(마이 라이프에서는 앱의 첫 화면이 다른 화면이다)
+        if (nm == null) return;
         channels(nm);
         PendingIntent pi = PendingIntent.getActivity(c, LOGIN_NOTICE_ID, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
