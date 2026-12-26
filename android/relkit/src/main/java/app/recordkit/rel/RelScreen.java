@@ -153,14 +153,18 @@ public class RelScreen extends Activity {
         if (loaded) js("window.onNative && onNative('resume')");
         Context app = getApplicationContext();
         new Thread(() -> {
+            String before = sentMark(app);
             Calls.run(app);
             Calls.repost(app);
-            js("window.onNative && onNative('synced')");
+            js("window.onNative && onNative('synced'," + !before.equals(sentMark(app)) + ")");
         }).start();
 
         // 앱을 열 때마다 새 버전이 있나 본다(앱마다 다름)
         checkUpdate();
     }
+
+    // 서버에 통화를 보냈거나 이름을 맞췄으면 달라진다: 달라졌을 때만 화면이 목록을 다시 받는다(2026-12-26)
+    private static String sentMark(Context c) { return Store.get(c).lastSent() + Store.get(c).names().toString(); }
 
     /** 관계 기록 앱: 새 버전 확인. 라이프 RPG는 자기 업데이트가 따로 있어 안 함 */
     protected void checkUpdate() {}
