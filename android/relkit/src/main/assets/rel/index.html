@@ -206,7 +206,7 @@ async function rpcOnce(fn, args) {
 let D = { me: { name: '', areas: [] }, people: [], records: [] };
 let cur = null;          // 보고 있는 사람 id
 let form = null;         // {id, areas:[], fromPhone}
-let memoArea = null;
+let memoArea = null, memoOf = null; // 고른 메모 영역과 그 사람. 사람이 바뀌면 그 사람 영역부터 다시(2026-12-26: 앞에 본 사람의 영역으로 저장되던 것)
 const stack = ['home'];
 
 function show(v, push) {
@@ -434,6 +434,7 @@ function renderPerson() {
   if ($('#m-body').value !== (drafts[cur] || '')) $('#m-body').value = drafts[cur] || '';
   $('#p-info').innerHTML = `<div>${p.areas.map(chip).join('')}</div><div class="muted" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.phones.map(pretty).join(' · ') || '번호 없음'}</div>`;
   const opts = myAreas();
+  if (memoOf !== cur) { memoOf = cur; memoArea = null; }
   if (!memoArea || !opts.includes(memoArea)) memoArea = p.areas.find((a) => opts.includes(a)) || '개인';
   $('#m-area').textContent = memoArea + ' ▾';
   $('#m-area-help').textContent = '관계 기록은 나만 봐요'; // 2026-11-14 룡: 관계 기록은 절대로 개인이 관리
