@@ -279,16 +279,18 @@ const chip = (a) => `<span class="chip${isPriv(a) ? ' me' : ''}">${esc(a)}</span
 
 // ---- 불러오기 ----
 let loadN = 0, loadState = 'wait'; // wait 아직 · ok 받음 · fail 못 받음
-async function load() {
+let loading = null;
+function load() { return loading = loadNow(); }
+async function loadNow() {
   const n = ++loadN;
   try {
     const d = await rpc('rel_sync');
-    if (n !== loadN) return; // 늦게 온 옛 답은 버린다(방금 저장한 것이 사라져 보이지 않게)
+    if (n !== loadN) return loading; // 늦게 온 옛 답은 버리고 새 답을 기다린다(방금 저장한 것이 사라져 보이지 않게. 안 기다리면 저장한 사람 화면 대신 첫 화면이 열렸다)
     D = d; loadState = 'ok';
     // 「가정」은 관계 기록에서 안 쓴다(가족은 「개인」, 2026-11-24 룡). 업무 기록 영역에는 그대로 있다
     D.me.areas = (D.me.areas || []).filter((a) => a !== '가정');
     if (N.setAreas) N.setAreas(JSON.stringify(D.me.areas || [])); // 통화 끝 작은 창에서 영역 고르기용
-  } catch (e) { if (n !== loadN) return; if (loadState !== 'ok') loadState = 'fail'; toast(e.server ? '불러오지 못했어요. 아래로 당겨 다시 해 주세요. 계속 안 되면 관리자에게 말해 주세요.' : e.message); }
+  } catch (e) { if (n !== loadN) return loading; if (loadState !== 'ok') loadState = 'fail'; toast(e.server ? '불러오지 못했어요. 아래로 당겨 다시 해 주세요. 계속 안 되면 관리자에게 말해 주세요.' : e.message); }
   render();
   hidePtr();
   maybeGuide();
@@ -831,7 +833,7 @@ $('#s-out').onclick = async () => {
 
 // ---- 로그인 ----
 // 화면에 남은 기록을 비운다: 나간 뒤 다른 사람이 들어왔을 때 앞사람 기록이 안 보이게(2026-12-23)
-function forget() { D = { me: { name: '', areas: [] }, people: [], records: [] }; cur = null; loadState = 'wait'; loadN++; renderHome(); }
+function forget() { D = { me: { name: '', areas: [] }, people: [], records: [] }; cur = null; loadState = 'wait'; loadN++; loading = null; renderHome(); }
 // 구글 로그인(2026-12-24 룡 「그냥 구글 로그인하도록」): 앱이 크롬 창을 열고 돌아온 답을 onGoogle로 준다(GoogleAuth.java)
 let gPick = false; // 등록 안 된 계정이었으면 다음에는 계정 고르기를 띄운다
 function showOld(on) { $('#old-login').hidden = !on; $('#g-old').setAttribute('aria-expanded', String(on)); }
