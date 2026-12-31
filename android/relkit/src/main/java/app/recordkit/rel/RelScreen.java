@@ -175,13 +175,16 @@ public class RelScreen extends Activity {
         super.onPause();
     }
 
+    /** 뒤로 가기로 나갈 때 닫지 않고 둘까. 지금은 마이 라이프가 룡 폰에서만 켠다(2026-12-31, 써 보고 모두에게) */
+    protected boolean keepOpen() { return false; }
+
     // 닫지 않고 뒤로 보내 둔다: 다시 누르면 새로 열지 않고 바로 보인다(2026-12-31 룡 「클릭하는 속도 0.1초로」). 못 연 화면·로그인 화면이면 전처럼 닫는다
     @Override
     public void onBackPressed() {
         if (!loaded) { super.onBackPressed(); return; }
         web.evaluateJavascript("(function(){try{if(!window.appBack)return 'x';if(appBack())return 'back';return document.querySelector('#v-login.on')?'x':'keep'}catch(e){return 'x'}})()", v -> {
             if ("\"back\"".equals(v)) return;
-            if (!"\"keep\"".equals(v) || !isTaskRoot() || !moveTaskToBack(true)) finish();
+            if (!"\"keep\"".equals(v) || !keepOpen() || !isTaskRoot() || !moveTaskToBack(true)) finish();
         });
     }
 
