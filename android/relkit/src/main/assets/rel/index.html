@@ -85,6 +85,17 @@ textarea{resize:none;min-height:72px}
 #ptr.spin{transform:translate(-50%,16px)!important;opacity:1!important;transition:transform .15s}
 #ptr.spin span{animation:rot .8s linear infinite;display:inline-block}
 @keyframes rot{to{transform:rotate(360deg)}}
+  /* 움직임(2026-12-31 룡, 건강 기록과 같은 것): 누르면 살짝 작아졌다 부드럽게 돌아온다 · 창은 올라오고 내려간다 · 튕기지 않는다. 폰에서 「애니메이션 줄이기」를 켠 사람에게는 안 나온다 */
+  :root { --mo: cubic-bezier(.32, .72, 0, 1); } html { -webkit-tap-highlight-color: transparent; }
+  @media (prefers-reduced-motion: no-preference) {
+    button, summary, .btn, .tap, .opt, .icon { transition: scale .45s var(--mo), opacity .3s var(--mo), background-color .3s var(--mo), color .3s var(--mo), border-color .3s var(--mo); }
+    .tab, .tabs button, .seg button, .chip, .chips button, .opt, nav button { transition-property: scale, opacity; } /* 고르는 단추는 색이 바로 바뀐다: 글자와 바탕이 같이 서서히 바뀌면 중간에 글자가 안 보인다 */
+    .pr { scale: .95; transition-duration: .13s !important; } .tap.pr, .opt.pr { scale: .98; } summary.pr, .link.pr { scale: 1; opacity: .5; }
+    @keyframes mofade { from { opacity: 0; } } @keyframes moup { from { transform: translateY(100%); } } @keyframes mopop { from { opacity: 0; scale: .94; } }
+    .sheet-bg { transition: opacity .3s var(--mo), display .3s allow-discrete; opacity: 0; pointer-events: none; } .sheet-bg.on { opacity: 1; pointer-events: auto; animation: mofade .3s var(--mo); }
+    .sheet { transition: translate .36s var(--mo); translate: 0 100%; } .sheet-bg.on .sheet { translate: 0 0; animation: moup .48s var(--mo); }
+    .toast { transition: opacity .3s var(--mo), translate .45s var(--mo); translate: 0 12px; } .toast.on { translate: 0 0; }
+  }
 </style>
 </head>
 <body>
@@ -195,7 +206,7 @@ async function rpc(fn, args) {
   const r = await call(fn, Object.assign({ p_token: N.token() }, args || {}));
   if (r.status === 0) throw new Error('인터넷이 안 돼요. 잠시 뒤 다시 해 주세요.');
   if (r.status >= 400) {
-    if (r.data && r.data.message === 'auth') { N.setToken(''); show('login'); throw new Error('다시 들어가 주세요.'); }
+    if (r.data && r.data.message === 'auth') { N.setToken(''); unkeep(); show('login'); throw new Error('다시 들어가 주세요.'); }
     // 서버 영어 오류는 보여 주지 않는다. 함수가 아직 없으면(PGRST202) 준비 중으로 안내
     const e = new Error(r.data && r.data.code === 'PGRST202' ? '이 기능은 아직 준비 중이에요. 관리자에게 말해 주세요.' : FAIL);
     e.server = true; throw e;
@@ -222,9 +233,22 @@ let form = null;         // {id, areas:[], fromPhone}
 let memoArea = null, memoOf = null; // 고른 메모 영역과 그 사람. 사람이 바뀌면 그 사람 영역부터 다시(2026-12-26: 앞에 본 사람의 영역으로 저장되던 것)
 const stack = ['home'];
 
+// ── 움직임(건강 기록과 같은 것) ──
+const MO = 'cubic-bezier(.32, .72, 0, 1)', moOn = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const moGo = (e, k, ms) => (e?.animate && moOn() ? e.animate(k, { duration: ms, easing: MO, fill: 'backwards' }) : null);
+// 살짝 스쳐도 눌린 것이 보이게 0.13초는 눌린 모양을 지킨다
+document.addEventListener('pointerdown', (e) => {
+  const b = !e.button && moOn() && e.target.closest?.('button, summary, .btn, .tap, .opt, .icon'); if (!b || b.disabled) return;
+  const at = Date.now(); b.classList.add('pr');
+  const up = () => { removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); setTimeout(() => b.classList.remove('pr'), Math.max(0, 130 - (Date.now() - at))); };
+  addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+}, { capture: true, passive: true });
+
 function show(v, push) {
+  const was = document.querySelector('.view.on')?.id;
   document.querySelectorAll('.view').forEach((e) => e.classList.remove('on'));
   $('#v-' + v).classList.add('on');
+  if (was && was !== 'v-' + v) queueMicrotask(() => { for (const e of $('#v-' + v).children) moGo(e, [{ opacity: 0 }, { opacity: 1 }], 320); }); // 화면을 옮기면 내용이 스르르
   if (v === 'login' || v === 'home') stack.length = 0, stack.push(v);
   else if (push !== false && stack[stack.length - 1] !== v) stack.push(v);
   window.scrollTo(0, 0);
@@ -293,13 +317,18 @@ const chip = (a) => `<span class="chip${isPriv(a) ? ' me' : ''}">${esc(a)}</span
 // ---- 불러오기 ----
 let loadN = 0, loadState = 'wait'; // wait 아직 · ok 받음 · fail 못 받음
 let loading = null, loadAt = 0; // 마지막으로 목록을 부른 때(못 받았으면 0)
+// 지난번에 받은 목록을 이 앱 안에 두었다가 열자마자 먼저 보인다(2026-12-31 룡 「클릭하는 속도 0.1초로」). 같은 로그인일 때만, 나가면 지운다
+const mark = () => { let h = 5381; for (const c of String(N.token() || '')) h = (h * 33 + c.charCodeAt(0)) >>> 0; return String(h); };
+function keep(d) { try { localStorage.setItem('rel_kept', JSON.stringify({ t: mark(), d })); } catch { try { localStorage.removeItem('rel_kept'); } catch {} } }
+function unkeep() { try { localStorage.removeItem('rel_kept'); } catch {} }
+function kept() { try { const k = JSON.parse(localStorage.getItem('rel_kept') || 'null'); if (!k) return; if (k.t !== mark() || !Array.isArray(k.d?.people) || !k.d.me) return unkeep(); D = k.d; D.me.areas = (D.me.areas || []).filter((a) => a !== '가정'); loadState = 'ok'; } catch { unkeep(); } }
 function load() { loadAt = Date.now(); return loading = loadNow(); }
 async function loadNow() {
   const n = ++loadN;
   try {
     const d = await rpc('rel_sync');
     if (n !== loadN) return loading; // 늦게 온 옛 답은 버리고 새 답을 기다린다(방금 저장한 것이 사라져 보이지 않게. 안 기다리면 저장한 사람 화면 대신 첫 화면이 열렸다)
-    D = d; loadState = 'ok';
+    D = d; loadState = 'ok'; keep(d);
     // 「가정」은 관계 기록에서 안 쓴다(가족은 「개인」, 2026-11-24 룡). 업무 기록 영역에는 그대로 있다
     D.me.areas = (D.me.areas || []).filter((a) => a !== '가정');
     if (N.setAreas) N.setAreas(JSON.stringify(D.me.areas || [])); // 통화 끝 작은 창에서 영역 고르기용
@@ -799,13 +828,13 @@ $('#x-go').onclick = () => { const v = $('#x-add').value; if (N.norm(v).length <
 $('#s-out').onclick = async () => {
   if (!(await ask('이 폰에서 나갈까요?', '나가 있는 동안 통화가 쌓이지 않아요.', '나가기'))) return;
   try { await rpc('rel_logout'); } catch (e) {}
-  N.setToken(''); show('login');
+  N.setToken(''); unkeep(); show('login');
   for (const k in drafts) delete drafts[k]; forget();
 };
 
 // ---- 로그인 ----
 // 화면에 남은 기록을 비운다: 나간 뒤 다른 사람이 들어왔을 때 앞사람 기록이 안 보이게(2026-12-23)
-function forget() { D = { me: { name: '', areas: [] }, people: [], records: [] }; cur = null; loadState = 'wait'; loadN++; loading = null; loadAt = 0; renderHome(); }
+function forget() { unkeep(); D = { me: { name: '', areas: [] }, people: [], records: [] }; cur = null; loadState = 'wait'; loadN++; loading = null; loadAt = 0; renderHome(); }
 // 구글 로그인(2026-12-24 룡 「그냥 구글 로그인하도록」): 앱이 크롬 창을 열고 돌아온 답을 onGoogle로 준다(GoogleAuth.java)
 let gPick = false; // 등록 안 된 계정이었으면 다음에는 계정 고르기를 띄운다
 function showOld(on) { $('#old-login').hidden = !on; $('#g-old').setAttribute('aria-expanded', String(on)); }
@@ -854,7 +883,7 @@ window.onNative = function (what, a, b) { // synced의 a = 폰이 서버에 보�
 };
 
 // 시작
-if (N.token()) { show('home'); renderHome(); load(); } else show('login');
+if (N.token()) { kept(); show('home'); renderHome(); load(); } else { unkeep(); show('login'); }
 </script>
 </body>
 </html>
