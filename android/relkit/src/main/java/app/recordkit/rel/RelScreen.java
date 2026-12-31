@@ -30,7 +30,7 @@ public class RelScreen extends Activity {
     public static volatile boolean visible;
 
     // 화면 머리의 짙은 갈색. assets/rel/index.html의 --deep와 같은 값이라 둘을 같이 고친다
-    private static final int DEEP = Color.parseColor("#5c2f1e");
+    private static final int DEEP = Color.parseColor("#7c381d");
 
     protected WebView web;
     private boolean loaded;
