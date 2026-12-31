@@ -29,17 +29,20 @@ import java.util.List;
 public class RelScreen extends Activity {
     public static volatile boolean visible;
 
+    // 화면 머리의 짙은 갈색. assets/rel/index.html의 --deep와 같은 값이라 둘을 같이 고친다
+    private static final int DEEP = Color.parseColor("#5c2f1e");
+
     protected WebView web;
     private boolean loaded;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // 기록 앱 화면 값(브랜드 가이드 9절): 밝은 화면 고정
+        // 기록 앱 화면 값(브랜드 가이드 9절): 밝은 화면 고정. 맨 위 시계 줄은 화면 머리와 같은 색, 시계 글자는 흰색
         int bg = Color.parseColor("#f6f5f1");
-        getWindow().setStatusBarColor(bg);
+        getWindow().setStatusBarColor(DEEP);
         getWindow().setNavigationBarColor(bg);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
 
         web = new WebView(this);
         web.setBackgroundColor(bg);
@@ -75,13 +78,20 @@ public class RelScreen extends Activity {
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.setBackgroundColor(bg);
         root.addView(web);
+        // 안드로이드 15는 시계 줄 색을 정해도 안 칠해지므로 그 자리에 색 띠를 깐다
+        View strip = new View(this);
+        strip.setBackgroundColor(DEEP);
+        root.addView(strip, new android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, 0));
+        android.widget.FrameLayout.LayoutParams page = (android.widget.FrameLayout.LayoutParams) web.getLayoutParams(), band = (android.widget.FrameLayout.LayoutParams) strip.getLayoutParams();
         setContentView(root);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
                 android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
-                v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+                v.setPadding(bars.left, 0, bars.right, Math.max(bars.bottom, ime.bottom));
+                page.topMargin = band.height = bars.top;
+                v.requestLayout();
                 return android.view.WindowInsets.CONSUMED;
             });
         } else {
