@@ -7,8 +7,8 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
 <style>
 /* 기록 앱 화면 값(브랜드 가이드 9절). 포인트 색만 관계 기록 것(테라코타). 앱은 밝은 화면 고정 */
-/* 짙은 머리·둥근 카드는 다른 기록과 같은 뼈대, 머리 색만 기록마다 다르다(2026-12-31). 관계 = 짙은 갈색: --deep(맨 위 시계 줄 = RelScreen.java DEEP, 둘을 같이 고친다) */
-:root{--bg:#f6f5f1;--card:#fff;--ink:#1f1f1d;--sub:#6b6a64;--line:#e4e2db;--accent:#a35a3c;--accent-soft:#f4e9e3;--warn-bg:#fff4e0;--warn:#5c3a00;--deep:#7c381d;--deep2:#9a5536;--mist:#e7cdc0;--r:14px}
+/* 머리·둥근 카드는 다른 기록과 같은 뼈대, 머리 색만 기록마다 다르다(2026-12-31). 관계 = 연한 살구(건강 기록 「벽돌」과 같은 값): --deep(맨 위 시계 줄 = RelScreen.java DEEP, 둘을 같이 고친다) */
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1f1f1d;--sub:#6b6a64;--line:#e4e2db;--accent:#a35a3c;--accent-soft:#f4e9e3;--warn-bg:#fff4e0;--warn:#5c3a00;--deep:#fcc9b5;--deep2:#edaf96;--mist:#75351b;--on:#451a08;--tab:#451a08;--r:14px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Pretendard Variable",Pretendard,system-ui,sans-serif;font-size:16px;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
 button{font:inherit;border:0;cursor:pointer}
@@ -17,7 +17,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent)}
 textarea{resize:none;min-height:72px}
 .view{display:none;padding:0 16px 96px;max-width:640px;margin:0 auto}
 .view.on{display:block}
-.top{display:flex;align-items:center;gap:10px;margin:0 -16px 16px;padding:8px 16px 14px;background:var(--deep);color:#fff;border-radius:0 0 26px 26px}
+.top{display:flex;align-items:center;gap:10px;margin:0 -16px 16px;padding:8px 16px 14px;background:var(--deep);color:var(--on);border-radius:0 0 26px 26px}
 #v-person .top{margin-bottom:0;padding-bottom:8px;border-radius:0}
 #p-info{margin:-1px -16px 16px!important;padding:1px 16px 16px;background:var(--deep);border-radius:0 0 26px 26px} /* 사람 화면: 영역·번호까지 머리 안 */
 #p-info .muted{color:var(--mist)}
@@ -25,9 +25,9 @@ textarea{resize:none;min-height:72px}
 @media (min-width:641px){.top,#p-info{border-radius:0!important;box-shadow:0 0 0 100vmax var(--deep);clip-path:inset(0 -100vmax)}} /* 넓은 화면: 머리 색이 화면 끝까지 */
 .top h1{font-size:21px;line-height:44px;margin:0;flex:1;font-weight:700}
 .top h2{font-size:20px;line-height:44px;margin:0;flex:1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.icon{width:44px;height:44px;flex:none;border-radius:12px;background:var(--deep2);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center}
+.icon{width:44px;height:44px;flex:none;border-radius:12px;background:var(--deep2);color:var(--on);font-size:20px;display:flex;align-items:center;justify-content:center}
 .icon:active,.top .btn:active{opacity:.8}
-.top .btn.ghost{background:var(--deep2);color:#fff;border-color:transparent}
+.top .btn.ghost{background:var(--deep2);color:var(--on);border-color:transparent}
 .icon:focus-visible,.top .btn:focus-visible{outline:2px solid #fff;outline-offset:-4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .sec{margin:22px 4px 10px;font-weight:700;font-size:17px}

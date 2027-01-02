@@ -29,8 +29,8 @@ import java.util.List;
 public class RelScreen extends Activity {
     public static volatile boolean visible;
 
-    // 화면 머리의 짙은 갈색. assets/rel/index.html의 --deep와 같은 값이라 둘을 같이 고친다
-    private static final int DEEP = Color.parseColor("#7c381d");
+    // 화면 머리의 연한 살구색. assets/rel/index.html의 --deep와 같은 값이라 둘을 같이 고친다
+    private static final int DEEP = Color.parseColor("#fcc9b5");
 
     protected WebView web;
     private boolean loaded;
@@ -38,11 +38,11 @@ public class RelScreen extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // 기록 앱 화면 값(브랜드 가이드 9절): 밝은 화면 고정. 맨 위 시계 줄은 화면 머리와 같은 색, 시계 글자는 흰색
+        // 기록 앱 화면 값(브랜드 가이드 9절): 밝은 화면 고정. 맨 위 시계 줄은 화면 머리와 같은 색, 시계 글자는 검은색
         int bg = Color.parseColor("#f6f5f1");
         getWindow().setStatusBarColor(DEEP);
         getWindow().setNavigationBarColor(bg);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
         web = new WebView(this);
         web.setBackgroundColor(bg);
